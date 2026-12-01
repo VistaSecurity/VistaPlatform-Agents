@@ -323,22 +323,23 @@ func platAddLibraries(c *collection, libs []CryptoLibrary) {
 	}
 }
 
-// platOpenSSLBinary runs platOpenSSLScript and adds what it says, with
-// FIPSProvider from the FIPS provider's presence in MODULESDIR (OpenSSL 3).
-func platOpenSSLBinary(ctx context.Context, c *collection, fipsFile string) error {
+// platOpenSSLBinary runs platOpenSSLScript and returns what it says (nil
+// for nothing), with FIPSProvider from the FIPS provider's presence in
+// MODULESDIR (OpenSSL 3).
+func platOpenSSLBinary(ctx context.Context, c *collection, fipsFile string) (*CryptoLibrary, error) {
 	out, stderr, exit, err := platRun(ctx, c.target, platSh(platOpenSSLScript))
 	if err != nil {
 		if errors.Is(err, errPlatNoTool) {
-			return nil // no openssl binary is an answer
+			return nil, nil // no openssl binary is an answer
 		}
-		return err
+		return nil, err
 	}
 	if exit != 0 {
-		return platStderr("openssl version", stderr, exit)
+		return nil, platStderr("openssl version", stderr, exit)
 	}
 	v, ok := platParseOpenSSLVersion(out)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	l := CryptoLibrary{Name: v.name, Version: v.version, Path: v.path, Source: "file"}
 	switch {
@@ -351,16 +352,20 @@ func platOpenSSLBinary(ctx context.Context, c *collection, fipsFile string) erro
 			l.FIPSProvider = platBoolPtr(false)
 		}
 	}
-	c.registry.addLibrary(l)
-	return nil
+	return &l, nil
 }
 
-// platLinuxLibraries runs the Linux library steps.
+// platLinuxLibraries runs the Linux library steps. The files found (the
+// openssl on PATH and the listing) are added once the package database has
+// said which package owns each (platOwners).
 func platLinuxLibraries(ctx context.Context, c *collection) {
 	var problems []error
+	var files []CryptoLibrary
+	pkgDB := true
 	out, stderr, exit, err := platRun(ctx, c.target, platSh(platPkgScript))
 	switch {
 	case errors.Is(err, errPlatNoTool):
+		pkgDB = false
 		c.note(SectionLibraries, errors.New("libraries: no package database (dpkg, rpm, apk) on the host"))
 	case err != nil:
 		problems = append(problems, fmt.Errorf("libraries: packages: %w", err))
@@ -369,8 +374,10 @@ func platLinuxLibraries(ctx context.Context, c *collection) {
 	default:
 		platAddLibraries(c, platParsePackages(out))
 	}
-	if err := platOpenSSLBinary(ctx, c, "fips.so"); err != nil {
+	if l, err := platOpenSSLBinary(ctx, c, "fips.so"); err != nil {
 		problems = append(problems, err)
+	} else if l != nil {
+		files = append(files, *l)
 	}
 	out, stderr, exit, err = platRun(ctx, c.target, platSh(platLinuxLibFilesScript))
 	switch {
@@ -379,12 +386,15 @@ func platLinuxLibraries(ctx context.Context, c *collection) {
 	case exit != 0:
 		problems = append(problems, platStderr("libraries: files", stderr, exit))
 	default:
-		libs := platParseLibFiles(out, false)
+		files = append(files, platParseLibFiles(out, false)...)
 		if strings.Count(string(out), "\n") >= platLibFileMax {
 			c.limit(SectionLibraries, "max_files", fmt.Sprintf("listed the first %d library files", platLibFileMax))
 		}
-		platAddLibraries(c, libs)
 	}
+	if pkgDB {
+		platOwners(ctx, c, files)
+	}
+	platAddLibraries(c, files)
 	platLibrariesOutcome(c, problems)
 }
 
@@ -413,8 +423,10 @@ func platDarwinLibraries(ctx context.Context, c *collection) {
 		}
 		c.registry.addLibrary(CryptoLibrary{Name: "corecrypto", Version: ver, Source: "package", Package: "macOS"})
 	}
-	if err := platOpenSSLBinary(ctx, c, "fips.dylib"); err != nil {
+	if l, err := platOpenSSLBinary(ctx, c, "fips.dylib"); err != nil {
 		problems = append(problems, err)
+	} else if l != nil {
+		c.registry.addLibrary(*l)
 	}
 	out, stderr, exit, err = platRun(ctx, c.target, platSh(platBrewScript))
 	switch {

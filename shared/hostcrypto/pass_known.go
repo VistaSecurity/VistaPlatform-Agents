@@ -1537,6 +1537,10 @@ func (c *collection) locHostPublicKey(ctx context.Context, f *locFile) locResult
 		return locFailed
 	}
 	if k, ok := ParseSSHPublicKeyFile(b); ok {
+		// The visit's path: the same one, and under the same rules (home
+		// directories only when asked for, exclusions), as every other
+		// item's Location.Path.
+		k.Path = f.loc.Path
 		c.registry.addHostPublicKey(k)
 	}
 	return locRead

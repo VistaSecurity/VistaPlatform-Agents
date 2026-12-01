@@ -37,6 +37,7 @@ func platAllCommands() map[string]string {
 	add("packages", platSh(platPkgScript))
 	add("openssl", platSh(platOpenSSLScript))
 	add("libfiles", platSh(platLinuxLibFilesScript))
+	add("owners", platSh(platOwnerScript, "PATHS"))
 	add("brew", platSh(platBrewScript))
 	add("sw_vers", platSwVersArgv)
 	add("running-linux", platSh(platLinuxRunningScript))
@@ -82,7 +83,11 @@ func TestPlatCommandsRecorded(t *testing.T) {
 	for _, c := range platAllCommands() {
 		known[c] = true
 	}
+	owners := strings.Join(platSh(platOwnerScript), " ") + " "
 	normalise := func(call string) string {
+		if strings.HasPrefix(call, owners) {
+			return owners + "PATHS"
+		}
 		for _, p := range []string{"cryptsetup status ", "security find-certificate -a -p ", "security find-identity "} {
 			if strings.HasPrefix(call, p) {
 				arg := "NAME"
@@ -95,8 +100,12 @@ func TestPlatCommandsRecorded(t *testing.T) {
 		return call
 	}
 	k := platNewKey(t, "rec")
+	sentOwners := false
 	for _, platform := range []string{hostinventory.PlatformLinux, hostinventory.PlatformDarwin} {
 		ft := platLinuxFake(false, true, true)
+		// The library files, so the owner lookup is sent too.
+		ft.script(platSh(platPkgScript), tgtResult{stdout: "dpkg\tlibssl3\t3.0.13-1\n"})
+		ft.script(platSh(platLinuxLibFilesScript), tgtResult{stdout: "/usr/lib/libssl.so.3\n"})
 		if platform == hostinventory.PlatformDarwin {
 			ft = platDarwinFake(t, false, k, k, false)
 		}
@@ -105,10 +114,17 @@ func TestPlatCommandsRecorded(t *testing.T) {
 			if !strings.HasPrefix(call, "run ") {
 				continue
 			}
-			if c := normalise(strings.TrimPrefix(call, "run ")); !known[c] {
+			c := normalise(strings.TrimPrefix(call, "run "))
+			if !known[c] {
 				t.Errorf("%s: an unlisted command was sent: %.120q", platform, c)
 			}
+			if c == owners+"PATHS" {
+				sentOwners = true
+			}
 		}
+	}
+	if !sentOwners {
+		t.Error("the owner lookup was never sent, so never checked")
 	}
 	ft := newPlatFakeWin(t, false)
 	platCollect(t, ft, Options{Platform: hostinventory.PlatformWindows, HomeDirectories: true})

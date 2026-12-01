@@ -207,6 +207,35 @@ rights allow, and pass 4 by file name and size only, on the roots asked for.
 | Sweep | by content | by name and size; the section reads `partial` with the limit `remote_by_name` |
 | known_hosts | entries counted, hashing told | recorded with its location; entries and hashing nil, `ssh` partial (its lines name other hosts and are not read) |
 | authorized_keys | keys with their options | keys only; `restricted` and `certificate_authority` nil, `ssh` partial |
+| SSH host public key | with `path`, the `.pub` file it was read from | the same (a `.pub` file is public and crosses whole) |
+| Library found as a file | `package` from the host's package database | the same lookup, run on the host over the connection |
+
+### Where an item is, and whose it is
+
+Two optional members say this for items that had no location of their own
+(both added after the first release of the report; a platform that does not
+know them ignores them, as the schema is open):
+
+- **`ssh.host_public_keys[].path`** is the path of the visit that read the
+  key, so it follows every rule a visit does (home directories only with the
+  opt-in, exclusions, the backstop that withholds a value shaped like key
+  material). One key read from two files keeps the path that sorts first.
+  An authorized_keys entry has no `path`: its file is its
+  `authorized_keys_file`'s location.
+- **`libraries[].package` on a `file` entry** comes from the host's package
+  database, asked for each exact path with the tool the package pass already
+  uses (`dpkg-query -S`, `rpm -qf`, `apk info --who-owns`; Linux only), in
+  one bounded command per collection (`platOwnerScript`, at most 128 paths
+  and 64 KiB of arguments, skipped once the run is out of time). Each path is
+  tried as found, fully resolved (`readlink -f`, for the openssl on PATH) and
+  under its `/usr` alias where the host says the alias is the same file
+  (`test -ef`, for merged-/usr systems whose database records `/lib`). A path
+  is given an owner only when exactly one package claims it across those
+  names; a name match is never used, so a vendor copy of `libssl.so.3` under
+  `/opt` stays unowned. `version` is filled from the package only when the
+  file stated none. Any failure of the lookup leaves the entries as they
+  were and is not an error. macOS files (Homebrew has no file-to-formula
+  database the package pass reads) and Windows have none.
 
 ### Bounds
 

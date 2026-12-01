@@ -993,12 +993,17 @@ func (r *registry) addKnownHosts(k KnownHostsFile) bool {
 	return true
 }
 
-// addHostPublicKey adds a host key's public half. Key: fingerprint.
+// addHostPublicKey adds a host key's public half. Key: fingerprint. One key
+// read from two files keeps the path that sorts first, so the report does
+// not depend on the order the files were visited in.
 func (r *registry) addHostPublicKey(k SSHPublicKey) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	key := k.Algorithm + "\x00" + k.Fingerprint
-	if _, ok := r.hostKeys.get(key); ok {
+	if have, ok := r.hostKeys.get(key); ok {
+		if k.Path != "" && (have.Path == "" || k.Path < have.Path) {
+			have.Path = k.Path
+		}
 		return true
 	}
 	if !r.admit(SectionSSH, r.sshCount) {
