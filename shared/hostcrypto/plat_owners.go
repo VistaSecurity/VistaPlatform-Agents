@@ -39,7 +39,10 @@ const (
 // first package database the host has: dpkg "d<TAB><dpkg-query -S line>" and
 // "v<TAB>package<TAB>version" for each sole owner; rpm "r<TAB>candidate<TAB>
 // name<TAB>version-release" per owner; apk "a<TAB>candidate<TAB>name-version".
-// rpm and apk are asked per candidate and stop at the first one owned.
+// rpm and apk are asked per candidate and stop at the first one owned. A
+// derived candidate (a link's target, an alias) holding a line break or a
+// glob or escape character is dropped: dpkg-query would read it as a
+// pattern, and a line break would split it into a second, unrelated path.
 // Exit 127 when the host has none of the three.
 const platOwnerScript = `set -f
 nl='
@@ -48,6 +51,7 @@ cands() {
   printf '%s\n' "$1"
   r=$(readlink -f -- "$1" 2>/dev/null) || r=
   [ "$r" = "$1" ] && r=
+  case $r in *"$nl"*|*[][*?\\]*) r= ;; esac
   case $r in /*) printf '%s\n' "$r" ;; *) r= ;; esac
   for q in "$1" "$r"; do
     case $q in
@@ -55,6 +59,7 @@ cands() {
       /lib/*|/lib32/*|/lib64/*|/libx32/*|/bin/*|/sbin/*) a=/usr$q ;;
       *) continue ;;
     esac
+    case $a in *"$nl"*|*[][*?\\]*) continue ;; esac
     [ "$a" != "$1" ] && [ "$a" != "$r" ] && [ "$a" -ef "$q" ] && printf '%s\n' "$a"
   done
   return 0
@@ -73,7 +78,7 @@ if command -v dpkg-query >/dev/null 2>&1; then
   printf '%s\n' "$s" | awk 'NF { print "d\t" $0 }'
   o=$(printf '%s\n' "$s" | awk -F': ' 'NF >= 2 && index($1, ",") == 0 && index($1, " ") == 0 { print $1 }' | sort -u | head -n 256)
   IFS=$nl
-  [ -n "$o" ] && dpkg-query -W -f='v\t${binary:Package}\t${Version}\n' $o 2>/dev/null
+  [ -n "$o" ] && dpkg-query -W -f='v\t${binary:Package}\t${Version}\n' -- $o 2>/dev/null
   exit 0
 fi
 if command -v rpm >/dev/null 2>&1; then
@@ -156,7 +161,9 @@ func platParseOwners(b []byte, asked []string) map[string]platOwner {
 		f := strings.Split(rest, "\t")
 		switch tag {
 		case "c":
-			if len(f) == 2 && isAsked[f[0]] && platAbsPath(f[1], false) {
+			// A candidate the host derived (a link's target, an alias) is
+			// refused when it could be read as a pattern or was split.
+			if len(f) == 2 && isAsked[f[0]] && platAbsPath(f[1], false) && !strings.ContainsAny(f[1], "*?[]\\\n") {
 				candOf[f[1]] = append(candOf[f[1]], f[0])
 			}
 		case "d":

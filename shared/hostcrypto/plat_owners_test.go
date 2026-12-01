@@ -335,3 +335,115 @@ func (t *platOwnerLocalRun) Run(ctx context.Context, argv []string) ([]byte, []b
 	}
 	return t.tgtFakeTarget.Run(ctx, argv)
 }
+
+// A derived candidate the host cannot pass on safely is dropped: a link whose
+// target is a glob would make dpkg-query read it as a pattern, and a target
+// holding a line break would split into a second path that some package does
+// own. Neither may give an owner; the glob never reaches dpkg-query.
+func TestPlatOwnerScriptDropsUnsafeCandidates(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("runs the POSIX sh lookup")
+	}
+	for _, tool := range []string{"sh", "readlink", "awk", "sort", "head", "paste", "sed"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip("no " + tool)
+		}
+	}
+	root := t.TempDir()
+	lib := filepath.Join(root, "usr", "lib")
+	bin := filepath.Join(root, "bin")
+	for _, d := range []string{lib, bin} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	owned := filepath.Join(lib, "libgnutls.so.30.37.1")
+	if err := os.WriteFile(owned, []byte("\x7fELF"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// libssl.so.globlink -> <lib>/lib*
+	globLink := filepath.Join(root, "libssl.so.globlink")
+	if err := os.Symlink(filepath.Join(lib, "lib*"), globLink); err != nil {
+		t.Fatal(err)
+	}
+	// libssl.so.rogue -> "<root>/nl\n<owned>": its parent must exist for readlink -f.
+	rogueTarget := filepath.Join(root, "nl") + "\n" + owned
+	if err := os.MkdirAll(filepath.Dir(rogueTarget), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rogue := filepath.Join(root, "libssl.so.rogue")
+	if err := os.Symlink(rogueTarget, rogue); err != nil {
+		t.Fatal(err)
+	}
+
+	listFile := filepath.Join(root, "owners")
+	if err := os.WriteFile(listFile, []byte("libgnutls30\t"+owned+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	argsLog := filepath.Join(root, "args")
+	fake := `#!/bin/sh
+db=` + listFile + `
+for a do printf '%s\n' "$a" >> ` + argsLog + `; done
+if [ "$1" = -S ]; then
+  shift; rc=0
+  for p do
+    case $p in *[*?[]*) o=$(awk -F'\t' '{ print $1 }' "$db" | paste -sd, - | sed 's/,/, /g');;
+    *) o=$(awk -F'\t' -v p="$p" '$2 == p { print $1 }' "$db" | paste -sd, - | sed 's/,/, /g');; esac
+    if [ -n "$o" ]; then printf '%s: %s\n' "$o" "$p"; else rc=1; fi
+  done
+  exit $rc
+fi
+if [ "$1" = -W ]; then
+  shift 2; [ "$1" = -- ] && shift
+  for p do printf 'v\t%s\t%s\n' "$p" 3.8.3-1; done
+  exit 0
+fi
+exit 2
+`
+	if err := os.WriteFile(filepath.Join(bin, "dpkg-query"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	ft := newTgtFakeTarget(true)
+	ft.script(platSh(platPkgScript), tgtResult{stdout: "dpkg\tlibgnutls30\t3.8.3-1\n"})
+	ft.script(platSh(platLinuxLibFilesScript), tgtResult{stdout: globLink + "\n" + rogue + "\n" + owned + "\n"})
+	// The listing names only files; these two are named as libraries here to
+	// put links in front of the lookup.
+	ft.script(platSh(platOpenSSLScript), tgtResult{stdout: "", exit: 0})
+	c := tgtCollection(&platOwnerLocalRun{ft}, Options{Platform: hostinventory.PlatformLinux})
+	platLinuxLibraries(t.Context(), c)
+	c.registry.finish(c.report)
+	got := map[string]CryptoLibrary{}
+	for _, l := range c.report.Libraries {
+		if l.Source == "file" {
+			got[l.Path] = l
+		}
+	}
+	if l := got[globLink]; l.Path == "" || l.Package != "" {
+		t.Errorf("link to a glob: %+v", l)
+	}
+	if l := got[rogue]; l.Path == "" || l.Package != "" {
+		t.Errorf("link to a target with a line break: %+v", l)
+	}
+	if l := got[owned]; l.Package != "libgnutls30" || l.Version != "3.8.3-1" {
+		t.Errorf("the real owner was lost: %+v", l)
+	}
+	sent, err := os.ReadFile(argsLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(sent), "lib*") {
+		t.Errorf("a pattern reached dpkg-query: %q", sent)
+	}
+}
+
+// The parser refuses a candidate line it would otherwise accept when the
+// candidate could be a pattern.
+func TestPlatParseOwnersRefusesPatternCandidates(t *testing.T) {
+	out := "c\t/usr/lib/libx.so.1\t/usr/lib/lib*\n" +
+		"d\tpkg-a: /usr/lib/lib*\n"
+	if got := platParseOwners([]byte(out), []string{"/usr/lib/libx.so.1"}); len(got) != 0 {
+		t.Fatalf("%v", got)
+	}
+}
