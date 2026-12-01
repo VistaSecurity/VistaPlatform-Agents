@@ -300,6 +300,23 @@ later:
 A remote collection can be made of any of these from a device agent on any of
 them.
 
+## Where things are, and whose they are
+
+Every file-based item carries its path. Two items that are not files of
+their own say where they came from too, from agents that add it:
+
+- An **SSH host public key** names the `.pub` file it was read from
+  (`/etc/ssh/ssh_host_ed25519_key.pub`, `C:\ProgramData\ssh\...` on Windows),
+  locally and remotely. Keys in an `authorized_keys` file are listed under
+  that file's location.
+- A **library found as a file** names the package that owns it when the
+  host's package database (dpkg, rpm or apk, Linux only) says exactly one
+  package does, asked for that exact path; the package's version is given
+  when the file states none. It is never guessed from a name: a copy no
+  package owns, a file two packages claim, or a host whose database cannot
+  be asked leaves it without one. Libraries found on macOS and Windows have
+  no owning package.
+
 ## What the platform receives
 
 The report's format is published with the managed protocol:

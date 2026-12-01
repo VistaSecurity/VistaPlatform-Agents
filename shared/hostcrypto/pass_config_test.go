@@ -116,6 +116,9 @@ func TestLocWindowsLocalAndRemote(t *testing.T) {
 			if len(rep.SSH.AuthorizedKeys) != 1 || rep.SSH.AuthorizedKeys[0].Account != "Administrators" {
 				t.Errorf("administrators_authorized_keys: %+v", rep.SSH.AuthorizedKeys)
 			}
+			if len(rep.SSH.HostPublicKeys) != 1 || rep.SSH.HostPublicKeys[0].Path != `C:\ProgramData\ssh\ssh_host_ed25519_key.pub` {
+				t.Errorf("Windows host public key: %+v", rep.SSH.HostPublicKeys)
+			}
 			if ks := locStoreAt(rep, `C:\Program Files\Java\jdk-21\lib\security\cacerts`); ks == nil || ks.Type != KeystoreJKS {
 				t.Errorf("JDK cacerts: %+v", ks)
 			}
@@ -183,6 +186,7 @@ func TestLocDarwinHomebrewJDKThroughLink(t *testing.T) {
 			file("/etc/ssl/cert.pem", m.caPEM).
 			file("/etc/ssh/sshd_config", []byte(locSSHDConf)).
 			file("/etc/ssh/ssh_host_ed25519_key", m.edPEM).
+			file("/etc/ssh/ssh_host_ed25519_key.pub", m.edPub).
 			file("/opt/homebrew/etc/nginx/nginx.conf", []byte("http {\n server {\n listen 443 ssl;\n ssl_certificate /opt/homebrew/etc/nginx/ssl/a.crt;\n }\n}\n")).
 			file("/opt/homebrew/etc/nginx/ssl/a.crt", m.leafPEM).
 			file("/opt/homebrew/Cellar/openjdk/21.0.1/libexec/openjdk.jdk/Contents/Home/lib/security/cacerts", m.jks).
@@ -206,6 +210,9 @@ func TestLocDarwinHomebrewJDKThroughLink(t *testing.T) {
 		}
 		if ca := locCertAt(rep, "/etc/ssl/cert.pem"); ca == nil || !ca.TrustAnchor {
 			t.Errorf("local=%v: system bundle: %+v", local, ca)
+		}
+		if len(rep.SSH.HostPublicKeys) != 1 || rep.SSH.HostPublicKeys[0].Path != "/etc/ssh/ssh_host_ed25519_key.pub" {
+			t.Errorf("local=%v: macOS host public key: %+v", local, rep.SSH.HostPublicKeys)
 		}
 	}
 }
