@@ -355,8 +355,16 @@ func TestLocLinuxLocalAndRemote(t *testing.T) {
 				!locHasUsage(hk.Location, "/etc/ssh/sshd_config", "HostKey") {
 				t.Fatalf("host key: %+v", hk)
 			}
-			if len(rep.SSH.HostPublicKeys) != 1 || rep.SSH.HostPublicKeys[0].Algorithm != "ssh-ed25519" {
+			if len(rep.SSH.HostPublicKeys) != 1 || rep.SSH.HostPublicKeys[0].Algorithm != "ssh-ed25519" ||
+				rep.SSH.HostPublicKeys[0].Path != "/etc/ssh/ssh_host_ed25519_key.pub" {
 				t.Errorf("host public keys: %+v", rep.SSH.HostPublicKeys)
+			}
+			for _, a := range rep.SSH.AuthorizedKeys {
+				for _, k := range a.Keys {
+					if k.Path != "" {
+						t.Errorf("an authorized key carries a path of its own (its file's is %s): %+v", a.Location.Path, k)
+					}
+				}
 			}
 			if locConfigOf(rep, "/etc/ssh/sshd_config", "sshd") == nil {
 				t.Error("no sshd configuration record")

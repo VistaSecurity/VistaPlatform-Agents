@@ -433,6 +433,11 @@ type SSHPublicKey struct {
 	// collection: options do not cross) and for keys that are not
 	// authorized_keys entries.
 	CertificateAuthority *bool `json:"certificate_authority,omitempty"`
+	// Path is the absolute path of the file a host key's public half was
+	// read from (ssh_host_ed25519_key.pub). Host public keys only: an
+	// authorized_keys entry's file is its AuthorizedKeysFile's Location.
+	// Empty from an agent that predates it.
+	Path string `json:"path,omitempty"`
 }
 
 // KnownHostsFile is summarised, never listed: its entries are other people's
@@ -528,7 +533,15 @@ type CryptoLibrary struct {
 	// database.
 	Path string `json:"path,omitempty"`
 	// Source is "package", "file" or "process".
-	Source  string `json:"source"`
+	Source string `json:"source"`
+	// Package is the package the library belongs to. For "package" it is
+	// the package the entry was learned from. For "file" it is the package
+	// the host's package database records as owning the file (dpkg, rpm or
+	// apk, asked for the exact path), set only when exactly one package owns
+	// it, never guessed from a name; empty when the file belongs to no
+	// package, the database cannot say, or the platform has none (macOS
+	// files, Windows). Version is then the package's version when the file
+	// itself states none.
 	Package string `json:"package,omitempty"`
 	// FIPSProvider is whether a FIPS provider or module is installed for it.
 	// Nil when not applicable or not known.

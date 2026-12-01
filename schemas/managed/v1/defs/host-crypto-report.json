@@ -513,6 +513,10 @@
         },
         "certificate_authority": {
           "type": "boolean"
+        },
+        "path": {
+          "type": "string",
+          "description": "Host public keys only: the absolute path of the file the key was read from (/etc/ssh/ssh_host_ed25519_key.pub; on Windows under %ProgramData%\\ssh, resolved), under the same rules as every other path in the report (a home directory only with the home-directories opt-in). An authorized_keys entry has none: its file is the authorized_keys_file's location. Absent from agents before it was added; optional and additive."
         }
       }
     },
@@ -676,7 +680,8 @@
           "type": "string"
         },
         "package": {
-          "type": "string"
+          "type": "string",
+          "description": "For source package, the package the entry was learned from. For source file (from agents that add it), the package the host's own package database (dpkg, rpm or apk, asked for the exact path) records as the file's only owner; never inferred from a name, and absent when no single package owns the file, the database cannot be asked, or the platform has none (macOS files, Windows). When it is set on a file entry that states no version of its own, version is the package's."
         },
         "fips_provider": {
           "type": "boolean"
