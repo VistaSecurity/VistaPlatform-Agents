@@ -21,9 +21,17 @@ var (
 	linuxCmdNodename = []string{"uname", "-n"}
 	linuxCmdFQDN     = []string{"hostname", "-f"}
 
-	linuxCmdDpkg = []string{"dpkg-query", "-W", "-f=${Package}\\t${Version}\\t${Architecture}\\t${Maintainer}\\n"}
+	// The source package and its version (fields 5 and 6) are what Debian and
+	// Ubuntu advisories name: `openssl`, not `libssl3` (#3564). dpkg fills
+	// both from the package's own name and version when it has no Source
+	// field, so they are never empty on a dpkg that knows them (1.16.2+).
+	linuxCmdDpkg = []string{"dpkg-query", "-W", "-f=${Package}\\t${Version}\\t${Architecture}\\t${Maintainer}\\t${source:Package}\\t${source:Version}\\n"}
 	linuxCmdRPM  = []string{"rpm", "-qa", "--queryformat=%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{ARCH}\\t%{VENDOR}\\n"}
-	linuxCmdAPK  = []string{"apk", "info", "-v"}
+	// `apk list -I` names each package's origin (its source package, what
+	// Alpine advisories name) in braces; apk-tools before 2.10 lacks `list`,
+	// and `apk info -v` is the fallback without it.
+	linuxCmdAPKList = []string{"apk", "list", "-I"}
+	linuxCmdAPK     = []string{"apk", "info", "-v"}
 
 	linuxCmdSS          = []string{"ss", "-ltnup"}
 	linuxCmdConnections = []string{"ss", "-tnup"}
@@ -392,6 +400,13 @@ func collectLinuxPackages(ctx context.Context, r Runner, rep *Report, opts Optio
 		rep.mark(SectionPackages, SectionOK)
 		return
 	}
+	if out, ok := commandPresent(ctx, r, linuxCmdAPKList); ok {
+		if pkgs := ParseAPKList([]byte(out)); len(pkgs) > 0 {
+			rep.Packages = capPackages(pkgs, opts.maxPackages())
+			rep.mark(SectionPackages, SectionOK)
+			return
+		}
+	}
 	if out, ok := commandPresent(ctx, r, linuxCmdAPK); ok {
 		arch, _ := commandPresent(ctx, r, linuxCmdArch)
 		rep.Packages = capPackages(ParseAPK([]byte(out), strings.TrimSpace(arch)), opts.maxPackages())
@@ -450,7 +465,9 @@ func rpmNamespace(distro string) string {
 	}
 }
 
-// ParseDpkg parses `dpkg-query -W -f=${Package}\t${Version}\t${Architecture}\t${Maintainer}\n`.
+// ParseDpkg parses `dpkg-query -W -f=${Package}\t${Version}\t${Architecture}\t${Maintainer}\t${source:Package}\t${source:Version}\n`.
+// The two source fields are optional, so the earlier four-field output still
+// parses (without a source package).
 func ParseDpkg(b []byte, namespace string) []Package {
 	var out []Package
 	for _, line := range strings.Split(string(b), "\n") {
@@ -473,7 +490,11 @@ func ParseDpkg(b []byte, namespace string) []Package {
 		if len(f) > 3 {
 			p.Vendor = strings.TrimSpace(f[3])
 		}
-		p.PURL = purlDeb(namespace, p.Name, p.Version, p.Arch)
+		var srcName, srcVersion string
+		if len(f) > 5 {
+			srcName, srcVersion = strings.TrimSpace(f[4]), strings.TrimSpace(f[5])
+		}
+		p.PURL = withUpstream(purlDeb(namespace, p.Name, p.Version, p.Arch), srcName, srcVersion, p.Version)
 		out = append(out, p)
 	}
 	return out
@@ -536,6 +557,35 @@ func ParseAPK(b []byte, arch string) []Package {
 			PURL:    purlAPK(name, version, arch),
 		}
 		out = append(out, p)
+	}
+	return out
+}
+
+// ParseAPKList parses `apk list -I`, whose lines are
+// `<name>-<version>-r<rel> <arch> {<origin>} (<licence>) [installed]`.
+// A line without the braces is not a package line (apk prints warnings to
+// the same stream on some versions) and is skipped.
+func ParseAPKList(b []byte) []Package {
+	var out []Package
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(strings.TrimRight(line, "\r"))
+		if len(f) < 3 || !strings.HasPrefix(f[2], "{") || !strings.HasSuffix(f[2], "}") {
+			continue
+		}
+		name, version := splitAPKLine(f[0])
+		if name == "" {
+			continue
+		}
+		arch := f[1]
+		origin := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(f[2], "{"), "}"))
+		out = append(out, Package{
+			Name:    name,
+			Version: version,
+			Arch:    arch,
+			Manager: "apk",
+			// An Alpine subpackage shares its origin's version.
+			PURL: withUpstream(purlAPK(name, version, arch), origin, "", version),
+		})
 	}
 	return out
 }
