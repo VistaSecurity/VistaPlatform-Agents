@@ -118,6 +118,31 @@ func purlAPK(name, version, arch string) string {
 	return buildPURL("apk", "alpine", name, version, arch)
 }
 
+// withUpstream adds the source package as the `upstream` qualifier (syft's
+// convention): `upstream=openssl`, or `upstream=openssl@3.0.2-0ubuntu1` when
+// the source version differs from the package's own (a binNMU). It is added
+// even when the source name equals the package name, because the advisory
+// matcher reads its absence as "source package not reported" and leaves the
+// install Not assessed (#3564). Distribution release is deliberately NOT a
+// qualifier: the purl is the software row's identity, and Alpine's VERSION_ID
+// changes at every point release; the matcher reads the release from the
+// host's os.version instead.
+func withUpstream(purl, srcName, srcVersion, version string) string {
+	srcName = strings.TrimSpace(srcName)
+	if purl == "" || srcName == "" {
+		return purl
+	}
+	up := srcName
+	if v := strings.TrimSpace(srcVersion); v != "" && v != strings.TrimSpace(version) {
+		up += "@" + v
+	}
+	sep := "?"
+	if strings.Contains(purl, "?") {
+		sep = "&"
+	}
+	return purl + sep + "upstream=" + url.QueryEscape(up)
+}
+
 // buildPURL assembles pkg:<type>/<namespace>/<name>@<version>?arch=<arch>.
 //
 // A package with no name yields "" — a purl without a name identifies nothing,

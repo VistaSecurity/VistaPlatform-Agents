@@ -1,6 +1,7 @@
 package hostinventory
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -63,15 +64,45 @@ func TestParseDpkg(t *testing.T) {
 	if ssl.Version != "3.0.2-0ubuntu1.15" || ssl.Arch != "amd64" || ssl.Manager != "dpkg" {
 		t.Errorf("openssl: %+v", ssl)
 	}
-	if want := "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.15?arch=amd64"; ssl.PURL != want {
+	if want := "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.15?arch=amd64&upstream=openssl"; ssl.PURL != want {
 		t.Errorf("openssl purl = %q, want %q", ssl.PURL, want)
 	}
 	// A version containing an epoch colon must survive escaping intact.
-	if got := byName["openssh-server"].PURL; got != "pkg:deb/ubuntu/openssh-server@1:8.9p1-3ubuntu0.10?arch=amd64" {
+	if got := byName["openssh-server"].PURL; got != "pkg:deb/ubuntu/openssh-server@1:8.9p1-3ubuntu0.10?arch=amd64&upstream=openssh" {
 		t.Errorf("openssh-server purl = %q", got)
 	}
 	if byName["adduser"].Arch != "all" {
 		t.Errorf("architecture-independent package lost its arch: %+v", byName["adduser"])
+	}
+}
+
+// Advisories name the source package (#3564): `libssl3` is checked as
+// `openssl`. The qualifier is written even when the source name is the
+// package's own, because the matcher reads its absence as "not reported".
+func TestParseDpkg_SourcePackage(t *testing.T) {
+	byName := map[string]Package{}
+	for _, p := range ParseDpkg([]byte(fixture(t, "linux", "dpkg-query.txt")), "ubuntu") {
+		byName[p.Name] = p
+	}
+	if got, want := byName["libssl3"].PURL, "pkg:deb/ubuntu/libssl3@3.0.2-0ubuntu1.15?arch=amd64&upstream=openssl"; got != want {
+		t.Errorf("libssl3 purl = %q, want %q", got, want)
+	}
+	if got, want := byName["python3"].PURL, "pkg:deb/ubuntu/python3@3.10.6-1~22.04?arch=amd64&upstream=python3-defaults"; got != want {
+		t.Errorf("python3 purl = %q, want %q", got, want)
+	}
+
+	// A binNMU's source version differs from the package's own; the
+	// advisory ranges are in source versions.
+	binNMU := ParseDpkg([]byte("libfoo1\t1.2-3+b1\tamd64\tX <x@example.org>\tfoo\t1.2-3\n"), "debian")
+	if got, want := binNMU[0].PURL, "pkg:deb/debian/libfoo1@1.2-3+b1?arch=amd64&upstream=foo%401.2-3"; got != want {
+		t.Errorf("binNMU purl = %q, want %q", got, want)
+	}
+
+	// The four-field output of an older collector still parses, without a
+	// source package.
+	old := ParseDpkg([]byte("curl\t7.88.1-10\tamd64\tX <x@example.org>\n"), "debian")
+	if len(old) != 1 || old[0].PURL != "pkg:deb/debian/curl@7.88.1-10?arch=amd64" {
+		t.Errorf("four-field line = %+v", old)
 	}
 }
 
@@ -122,6 +153,51 @@ func TestParseAPK(t *testing.T) {
 	}
 	if byName["musl"].Version != "1.2.5-r0" {
 		t.Errorf("musl: %+v", byName["musl"])
+	}
+}
+
+func TestParseAPKList(t *testing.T) {
+	pkgs := ParseAPKList([]byte(fixture(t, "linux", "apk-list.txt")))
+	if len(pkgs) != 6 {
+		t.Fatalf("got %d packages, want 6 (the warning line is not a package): %+v", len(pkgs), pkgs)
+	}
+	byName := map[string]Package{}
+	for _, p := range pkgs {
+		byName[p.Name] = p
+	}
+	for name, want := range map[string]string{
+		"libssl3":                "pkg:apk/alpine/libssl3@3.3.2-r0?arch=x86_64&upstream=openssl",
+		"ca-certificates-bundle": "pkg:apk/alpine/ca-certificates-bundle@20240705-r0?arch=x86_64&upstream=ca-certificates",
+		"musl":                   "pkg:apk/alpine/musl@1.2.5-r0?arch=x86_64&upstream=musl",
+	} {
+		if got := byName[name].PURL; got != want {
+			t.Errorf("%s purl = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// apk-tools before 2.10 has no `list`: the collector falls back to
+// `apk info -v`, without source packages.
+func TestCollectLinuxPackages_APKListThenInfo(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		withList bool
+		want     string
+	}{
+		{"apk list", true, "pkg:apk/alpine/openssl@3.3.2-r0?arch=x86_64&upstream=openssl"},
+		{"apk info fallback", false, "pkg:apk/alpine/openssl@3.3.2-r0?arch=x86_64"},
+	} {
+		f := newFakeSSH()
+		if tc.withList {
+			f.cmd(linuxCmdAPKList, "openssl-3.3.2-r0 x86_64 {openssl} (Apache-2.0) [installed]\n")
+		}
+		f.cmd(linuxCmdAPK, "openssl-3.3.2-r0\n")
+		f.cmd(linuxCmdArch, "x86_64\n")
+		rep := &Report{Host: Host{OS: "Alpine Linux"}}
+		collectLinuxPackages(context.Background(), f, rep, Options{})
+		if len(rep.Packages) != 1 || rep.Packages[0].PURL != tc.want {
+			t.Errorf("%s: packages = %+v, want purl %q", tc.name, rep.Packages, tc.want)
+		}
 	}
 }
 
