@@ -3,9 +3,9 @@ module github.com/vistasecurity/vistaplatform-agents
 go 1.26.11
 
 require (
-	github.com/go-sql-driver/mysql v1.10.2
+	github.com/go-sql-driver/mysql v1.11.0
 	github.com/google/uuid v1.6.0
-	github.com/gopacket/gopacket v1.8.0
+	github.com/gopacket/gopacket v1.8.1
 	github.com/lib/pq v1.12.3
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	golang.org/x/crypto v0.59.0
