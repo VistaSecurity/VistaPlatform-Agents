@@ -97,14 +97,15 @@ test('a malformed CA fingerprint is refused; a well-formed one is accepted', nee
 // Comments explain the history and may name what is forbidden; only code counts.
 const code = raw.replace(/<#[\s\S]*?#>/g, '').split('\n').filter(l => !l.trimStart().startsWith('#')).join('\n');
 // The install path: the code without the -Uninstall function, which runs
-// instead of it.
+// instead of it, and without the installed-apps functions, which are only
+// defined there.
 const region = (name) => {
   const start = raw.indexOf(`#region ${name}`);
   const end = raw.indexOf(`#endregion ${name}`);
   assert.ok(start >= 0 && end > start, `no #region ${name}`);
   return raw.slice(start, end);
 };
-const installCode = raw.replace(region('uninstall'), '').replace(/<#[\s\S]*?#>/g, '')
+const installCode = raw.replace(region('uninstall'), '').replace(region('installed-apps'), '').replace(/<#[\s\S]*?#>/g, '')
   .split('\n').filter(l => !l.trimStart().startsWith('#')).join('\n');
 
 test('the CA fingerprint reaches the sensor the way install-device-agent.sh passes it', () => {
@@ -210,7 +211,7 @@ test('a CA fingerprint is normalised the way the sensor compares it, and must be
 });
 
 // Runs Invoke-Uninstall with stand-ins for the service and the elevation check.
-function uninstall(t, { service = false, files = null } = {}) {
+function uninstall(t, { service = false, files = null, entry = false } = {}) {
   const dir = tempDir(t);
   const installDir = join(dir, 'VistaSensor');
   if (files) {
@@ -223,21 +224,23 @@ $ServiceName = 'VistaSensor'; $InstallDir = $env:DIR; $ConfigPath = Join-Path $I
 function Write-Info { param($m) Write-Host "[INFO]  $m" }
 function Write-Warn { param($m) Write-Host "[WARN]  $m" }
 function Write-Err { param($m) Write-Host "[ERROR] $m" }
+$AppsDisplayName = 'Vista Platform Sensor'
 function Assert-Administrator { Add-Content $env:LOG 'admin' }
+function Unregister-InstalledApp { param($n) Add-Content $env:LOG "unregister $n"; $env:ENTRY -eq '1' }
 function Test-ServiceInstalled { param($n) $env:SERVICE -eq '1' }
 function Stop-Service { Add-Content $env:LOG 'stop' }
 function sc.exe { Add-Content $env:LOG "sc $args"; $global:LASTEXITCODE = 0 }
 ${region('uninstall')}
 Invoke-Uninstall`;
   const r = spawnSync(pwsh, ['-NoProfile', '-NonInteractive', '-Command', script],
-    { encoding: 'utf8', env: { ...process.env, DIR: installDir, LOG: log, SERVICE: service ? '1' : '0' } });
+    { encoding: 'utf8', env: { ...process.env, DIR: installDir, LOG: log, SERVICE: service ? '1' : '0', ENTRY: entry ? '1' : '0' } });
   return { ...r, output: r.stdout + r.stderr, installDir, calls: existsSync(log) ? readFileSync(log, 'utf8') : '' };
 }
 
 test('-Uninstall stops and deletes the service and the install directory', needsPwsh, t => {
   const r = uninstall(t, { service: true, files: ['sensor-config.yaml', 'crypto-sensor.exe'] });
   assert.equal(r.status, 0, r.output);
-  assert.equal(r.calls, 'admin\nstop\nsc delete VistaSensor\n', 'not elevated first, or the service is not stopped then deleted');
+  assert.equal(r.calls, 'admin\nstop\nsc delete VistaSensor\nunregister VistaSensor\n', 'not elevated first, or the service is not stopped then deleted');
   assert.ok(!existsSync(r.installDir), 'the directory with the config and private key is still there');
   assert.match(r.output, /Removed the service VistaSensor/);
   assert.match(r.output, /Removed .*VistaSensor \(configuration, certificates and private key\)/);
@@ -257,7 +260,8 @@ test('-Uninstall needs neither a binary nor a key, and the final output says how
   const r = run(t, { binary: null, base: [], args: ['-Uninstall'] });
   assert.match(r.output, reachedAdminCheck, r.output);
   assert.doesNotMatch(r.output, /No sensor binary|registration key is required/);
-  assert.match(code, /Write-Host "  Uninstall: & '\$PSCommandPath' -Uninstall"/);
+  assert.match(code, /Write-Host "  Uninstall: Settings -> Apps -> Installed apps -> \$AppsDisplayName"/);
+  assert.match(code, /or: & '\$InstalledScript' -Uninstall"/);
 });
 
 function systemRoot(t, withNpcap) {
@@ -279,4 +283,94 @@ test('-CheckDependencies needs neither Administrator nor a key, and checks the b
   assert.equal(broken.status, 1, broken.output);
   assert.match(broken.output, /cannot run on this host/);
   assert.doesNotMatch(ok.output + noNpcap.output + broken.output, /Administrator|elevated/);
+});
+
+// --- Windows' installed apps -------------------------------------------------
+// The installer lists the sensor in Windows' installed apps, and the entry's
+// Uninstall runs the installed copy of the installer with -Uninstall. The
+// registry is Windows-only, so the functions run here against stand-ins; the
+// real thing was run on a Windows 11 host when this was written.
+function apps(t, body, env = {}) {
+  const script = `$ErrorActionPreference = 'Stop'
+${region('installed-apps')}
+${body}`;
+  const r = spawnSync(pwsh, ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', env: { ...process.env, ...env } });
+  return (r.stdout + r.stderr).trim();
+}
+
+test('the entry elevates first, then runs the installed script with -Uninstall', needsPwsh, t => {
+  const out = apps(t, 'Get-AppsUninstallCommand $env:PS $env:SCRIPT $env:DIR', {
+    PS: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    SCRIPT: "C:\\Program Files\\Bob's VistaSensor\\install-sensor.ps1",
+    DIR: "C:\\Program Files\\Bob's VistaSensor\\",
+  });
+  // Spaces survive in \"...\", an apostrophe is doubled inside '...', and the
+  // directory's trailing backslash is gone (it would escape the closing quote).
+  assert.equal(out, '"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -Command "Start-Process -FilePath '
+    + "'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File "
+    + '\\"C:\\Program Files\\Bob\'\'s VistaSensor\\install-sensor.ps1\\" -Uninstall -FromInstalledApps -InstallDir \\"C:\\Program Files\\Bob\'\'s VistaSensor\\"\'"');
+});
+
+// Register-InstalledApp against a stand-in registry whose write behaves as
+// WRITE says.
+const registerScript = `$store = @{}
+$write = { param($key, $values) if ($env:WRITE -eq 'works') { $store[$key] = $values } }
+$read = { param($key) if ($store[$key]) { [pscustomobject]$store[$key] } }
+$values = Get-AppsEntryValues '9.9.9' 'C:\\Dir' 'C:\\Dir\\none.exe' 'the-command'
+try {
+  Register-InstalledApp 'VistaSensor' $values -Write $write -Read $read
+  $e = $store['HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\VistaSensor']
+  "OK $($e.DisplayName)|$($e.DisplayVersion)|$($e.Publisher)|$($e.InstallLocation)|$($e.UninstallString)|$($e.NoModify)$($e.NoRepair)|$($e.EstimatedSize -is [int])"
+} catch { "ERROR: " + $_.Exception.Message }`;
+
+test('the sensor is listed under its name, version and publisher, with no Modify or Repair', needsPwsh, t => {
+  assert.equal(apps(t, registerScript, { WRITE: 'works' }), 'OK Vista Platform Sensor|9.9.9|Vista Security|C:\\Dir|the-command|11|True');
+});
+
+test('an entry that was not written fails loudly', needsPwsh, t => {
+  assert.match(apps(t, registerScript, { WRITE: 'noop' }), /^ERROR: The entry HKLM:.*\\VistaSensor was not written/);
+});
+
+test('removing the entry clears both registry views, and reports whether there was one', needsPwsh, t => {
+  const body = `$keys = [System.Collections.ArrayList]@($env:KEYS -split ';' | Where-Object { $_ })
+$found = Unregister-InstalledApp 'VistaSensor' -Exists { param($k) $keys -contains $k } -Remove { param($k) $keys.Remove($k) }
+"$found left=$($keys -join ';')"`;
+  const native = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\VistaSensor';
+  const wow = 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\VistaSensor';
+  const other = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Other';
+  assert.equal(apps(t, body, { KEYS: [native, wow, other].join(';') }), `True left=${other}`);
+  assert.equal(apps(t, body, { KEYS: other }), `False left=${other}`);
+});
+
+test('-Uninstall removes the entry last, and an entry alone is something to remove', needsPwsh, t => {
+  const full = uninstall(t, { service: true, entry: true, files: ['sensor-config.yaml'] });
+  assert.equal(full.status, 0, full.output);
+  assert.equal(full.calls, 'admin\nstop\nsc delete VistaSensor\nunregister VistaSensor\n');
+  assert.match(full.output, /Removed 'Vista Platform Sensor' from Windows' installed apps/);
+  const only = uninstall(t, { entry: true });
+  assert.equal(only.status, 0, only.output);
+  assert.doesNotMatch(only.output, /Nothing to remove/);
+  assert.match(uninstall(t).output, /Nothing to remove/);
+});
+
+test('the installer lists the sensor after its files are in place and before the service starts', () => {
+  const copyBinary = installCode.indexOf('Copy-Item -Force -LiteralPath $BinarySource');
+  const copyScript = installCode.indexOf('Copy-Item -Force -LiteralPath $PSCommandPath -Destination $InstalledScript');
+  const register = installCode.indexOf('Register-InstalledApp $ServiceName');
+  assert.ok(copyBinary > 0 && copyScript > copyBinary && register > copyScript, 'the entry is written before what it runs is installed');
+  assert.ok(register < installCode.indexOf('Start-Service -Name $ServiceName'), 'a sensor that fails to enroll is not listed');
+  // The script the entry runs elevated sits in the directory only
+  // Administrators and SYSTEM can write.
+  assert.ok(installCode.indexOf('icacls.exe $InstallDir /inheritance:r') < copyScript);
+  assert.match(code, /\$InstalledScript = Join-Path \$InstallDir \$InstalledScriptName/);
+  assert.match(code, /\$InstalledScriptName = "install-sensor.ps1"/);
+});
+
+test('every way out of -Uninstall keeps the window open when Windows started it', () => {
+  const body = region('uninstall');
+  const fn = body.slice(body.indexOf('function Invoke-Uninstall'));
+  assert.doesNotMatch(fn, /\bexit \d/, 'a bare exit closes the window before the result can be read');
+  assert.equal((fn.match(/Exit-Uninstall [01]/g) || []).length, 3);
+  assert.match(body, /if \(\$FromInstalledApps\) \{[\s\S]*?Read-Host/);
+  assert.ok(fn.indexOf('Unregister-InstalledApp $ServiceName') > fn.indexOf('Remove-Item -LiteralPath $InstallDir'), 'the entry goes before the uninstall is known to have worked');
 });

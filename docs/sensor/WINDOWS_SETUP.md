@@ -135,16 +135,32 @@ that only to replace the sensor's identity on purpose.
 
 ## Uninstall
 
-From an elevated PowerShell, in the directory holding the installer:
+The sensor is listed in Windows' installed apps as
+**Vista Platform Sensor**, published by Vista Security. Remove it there:
+
+- **Settings → Apps → Installed apps**, find **Vista Platform Sensor**, open its
+  menu and choose **Uninstall**; or
+- **Control Panel → Programs → Programs and Features**, select it and choose
+  **Uninstall**.
+
+Windows asks for Administrator approval, then a PowerShell window shows what
+was removed and waits for Enter.
+
+The same thing from an elevated PowerShell, using the copy of the installer
+kept in the installation:
 
 ```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\install-sensor.ps1 -Uninstall
+& "$env:ProgramFiles\VistaSensor\install-sensor.ps1" -Uninstall
 ```
 
-It stops and removes the `VistaSensor` service and the installation. The sensor
-stays listed in the console until you remove it there. Npcap stays installed;
-remove it from Settings → Apps if nothing else uses it.
+Either way it stops and removes the `VistaSensor` service, the installation
+(configuration, certificates and private key) and the entry in installed apps.
+The sensor stays listed in the console until you remove it there. Npcap stays
+installed; remove it from the same list if nothing else uses it.
+
+A sensor installed by a release before the entry existed is not listed. Run the
+newer release's installer once, with no key, to upgrade it and add the entry,
+or uninstall it with that installer's `-Uninstall`.
 
 ## Troubleshooting
 

@@ -26,7 +26,7 @@ The guides for each system: [Linux](LINUX_SETUP.md), [macOS](MACOS_SETUP.md),
 | Restart | `sudo systemctl restart vista-sensor` | `sudo launchctl kickstart -k system/io.vistasecurity.sensor` | `Restart-Service VistaSensor` |
 | Configuration | `/opt/vista-sensor/sensor-config.yaml` | `/usr/local/vista-sensor/etc/sensor-config.yaml` | `%ProgramFiles%\VistaSensor\sensor-config.yaml` |
 | Upgrade | run the new release's installer with no key | same | same |
-| Uninstall | `sudo bash install-sensor.sh --uninstall` | `sudo bash install-sensor-macos.sh --uninstall` | `.\install-sensor.ps1 -Uninstall` (elevated) |
+| Uninstall | `sudo bash install-sensor.sh --uninstall` | `sudo bash install-sensor-macos.sh --uninstall` | Settings → Apps → Installed apps → **Vista Platform Sensor**, or `& "$env:ProgramFiles\VistaSensor\install-sensor.ps1" -Uninstall` (elevated) |
 
 Every service manager restarts the sensor when it stops, except after exit
 status 78: that means a person has to act (the registration key was rejected,
