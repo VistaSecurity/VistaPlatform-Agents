@@ -54,7 +54,7 @@ test('the sensor installers do not promise deployment profiles they ignore', () 
 test('every installer offers an uninstall and prints the real command', () => {
   for (const [name, text] of INSTALLERS) {
     assert.match(text, /--uninstall\)|\[switch\]\$Uninstall\b/, `${name} has no uninstall option`);
-    assert.match(text, /Uninstall: +(sudo bash \$0 --uninstall|& '\$PSCommandPath' -Uninstall)/, `${name} does not print the uninstall command`);
+    assert.match(text, /Uninstall: +sudo bash \$0 --uninstall|Uninstall: Settings -> Apps -> Installed apps -> \$AppsDisplayName"\nWrite-Host " +or: & '\$InstalledScript' -Uninstall/, `${name} does not print the uninstall command`);
     assert.doesNotMatch(text, /Uninstall: +systemctl stop|Uninstall: +Stop-Service/, `${name} prints a stop, not an uninstall`);
   }
   // It needs root or Administrator, and nothing else: it runs before the

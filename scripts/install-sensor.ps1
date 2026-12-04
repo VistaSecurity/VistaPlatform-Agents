@@ -49,7 +49,9 @@
     .\install-sensor.ps1 -Uninstall
 
     Stops and deletes the service and deletes the install directory, which
-    holds the configuration, certificates and private key.
+    holds the configuration, certificates and private key. Uninstalling the
+    sensor from Windows' installed apps (Settings -> Apps -> Installed apps, or
+    Control Panel -> Programs and Features) runs the same thing.
 
 .NOTES
     Must be run from an elevated (Administrator) PowerShell session, except
@@ -101,7 +103,11 @@ param(
     [switch]$CheckDependencies,
 
     # Stop and delete the service, and delete the install directory.
-    [switch]$Uninstall
+    [switch]$Uninstall,
+
+    # With -Uninstall, keep the window open until Enter is pressed. The entry
+    # in Windows' installed apps passes it, so the result can be read.
+    [switch]$FromInstalledApps
 )
 
 $ErrorActionPreference = "Stop"
@@ -225,12 +231,117 @@ function Test-Npcap {
     return [bool]($wpcapCandidates | Where-Object { Test-Path -LiteralPath $_ })
 }
 
+#region installed-apps
+# The entry in Windows' list of installed apps (Settings -> Apps -> Installed
+# apps; Control Panel -> Programs and Features), so the sensor can be removed
+# from there. The entry runs the copy of this installer kept in the install
+# directory, with -Uninstall. That directory is writable by Administrators and
+# SYSTEM only, so the script Windows runs elevated cannot be replaced by
+# another user. It cannot be read without elevation either, which is why the
+# entry's command elevates first and opens the script second.
+$AppsDisplayName = "Vista Platform Sensor"
+$AppsPublisher = "Vista Security"
+$AppsAboutUrl = "https://github.com/VistaSecurity/VistaPlatform-Agents"
+$InstalledScriptName = "install-sensor.ps1"
+# Windows PowerShell by its full path: it is on every supported Windows, and a
+# name alone would be looked up on the PATH of whoever clicks Uninstall.
+$WindowsPowerShell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+# The native view and the 32-bit view: an entry written from a 32-bit
+# PowerShell lands in the second, and -Uninstall removes it from both.
+$UninstallKeyRoots = @(
+    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
+    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
+)
+
+# The command Windows runs for Uninstall. The outer PowerShell only asks for
+# elevation (the UAC prompt) and starts the inner one, which runs the
+# installed script. Inside -Command "..." a double quote is written \" and,
+# inside the single-quoted argument list, an apostrophe is doubled.
+function Get-AppsUninstallCommand([string]$powershell, [string]$scriptPath, [string]$installDir) {
+    # A path ending in a backslash would escape its closing quote.
+    $dir = $installDir.TrimEnd('\')
+    $inner = "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" -Uninstall -FromInstalledApps -InstallDir `"$dir`""
+    $argumentList = $inner.Replace("'", "''").Replace('"', '\"')
+    return "`"$powershell`" -NoProfile -Command `"Start-Process -FilePath '$($powershell.Replace("'", "''"))' -Verb RunAs -ArgumentList '$argumentList'`""
+}
+
+# What the entry shows. Integers are written as DWORD, the rest as strings.
+function Get-AppsEntryValues([string]$version, [string]$installDir, [string]$binaryPath, [string]$uninstallCommand) {
+    $sizeKb = 0
+    if (Test-Path -LiteralPath $binaryPath) { $sizeKb = [int][math]::Ceiling((Get-Item -LiteralPath $binaryPath).Length / 1024) }
+    return [ordered]@{
+        DisplayName     = $AppsDisplayName
+        DisplayVersion  = $version
+        Publisher       = $AppsPublisher
+        InstallLocation = $installDir
+        DisplayIcon     = $binaryPath
+        UninstallString = $uninstallCommand
+        URLInfoAbout    = $AppsAboutUrl
+        InstallDate     = (Get-Date -Format 'yyyyMMdd')
+        EstimatedSize   = $sizeKb
+        NoModify        = 1
+        NoRepair        = 1
+    }
+}
+
+# Writes the entry, then reads it back and throws unless it took. $Write and
+# $Read stand in for the registry in tests (scripts/install-*-ps1 tests).
+function Register-InstalledApp {
+    param(
+        [string]$Name,
+        [System.Collections.IDictionary]$Values,
+        [scriptblock]$Write = {
+            param($key, $values)
+            if (-not (Test-Path -LiteralPath $key)) { New-Item -Path $key -Force | Out-Null }
+            foreach ($n in $values.Keys) {
+                $type = if ($values[$n] -is [int]) { 'DWord' } else { 'String' }
+                New-ItemProperty -LiteralPath $key -Name $n -Value $values[$n] -PropertyType $type -Force | Out-Null
+            }
+        },
+        [scriptblock]$Read = { param($key) Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue }
+    )
+    $key = "$($UninstallKeyRoots[0])\$Name"
+    & $Write $key $Values
+    $after = & $Read $key
+    foreach ($n in 'DisplayName', 'DisplayVersion', 'UninstallString') {
+        if ("$($after.$n)" -ne "$($Values[$n])") {
+            throw "The entry $key was not written: $n reads '$($after.$n)'."
+        }
+    }
+}
+
+# Removes the entry from both views. True when there was one.
+function Unregister-InstalledApp {
+    param(
+        [string]$Name,
+        [scriptblock]$Exists = { param($key) Test-Path -LiteralPath $key },
+        [scriptblock]$Remove = { param($key) Remove-Item -LiteralPath $key -Recurse -Force }
+    )
+    $found = $false
+    foreach ($root in $UninstallKeyRoots) {
+        $key = "$root\$Name"
+        if (& $Exists $key) { & $Remove $key; $found = $true }
+    }
+    return $found
+}
+#endregion installed-apps
+
 #region uninstall
 # -Uninstall: stops and deletes the service, then deletes the install
 # directory, which holds the configuration, the certificates and the private
 # key. Needs Administrator and nothing else; on a host with nothing installed
-# it removes nothing and succeeds. A directory that holds no sensor install is
-# left in place, so a mistyped -InstallDir cannot delete it.
+# it removes nothing and succeeds. A directory that holds no sensor install
+# is left in place, so a mistyped -InstallDir cannot delete it. The entry in
+# Windows' installed apps goes last, so an uninstall that fails part-way can
+# be started from there again.
+function Exit-Uninstall([int]$code) {
+    if ($FromInstalledApps) {
+        Write-Host ""
+        [void](Read-Host "Press Enter to close this window")
+    }
+    exit $code
+}
+
 function Invoke-Uninstall {
     Assert-Administrator
     $removed = 0
@@ -240,7 +351,7 @@ function Invoke-Uninstall {
         & sc.exe delete $ServiceName | Out-Null
         if ($LASTEXITCODE -ne 0) {
             Write-Err "Could not delete the service $ServiceName (sc.exe delete exit $LASTEXITCODE). Nothing else was removed."
-            exit 1
+            Exit-Uninstall 1
         }
         Write-Info "Removed the service $ServiceName"
         $removed++
@@ -253,7 +364,7 @@ function Invoke-Uninstall {
             for ($i = 1; $i -le 10; $i++) {
                 try { Remove-Item -LiteralPath $InstallDir -Recurse -Force; break }
                 catch {
-                    if ($i -eq 10) { Write-Err "Could not remove ${InstallDir}: $($_.Exception.Message)"; exit 1 }
+                    if ($i -eq 10) { Write-Err "Could not remove ${InstallDir}: $($_.Exception.Message)"; Exit-Uninstall 1 }
                     Start-Sleep -Seconds 1
                 }
             }
@@ -263,12 +374,16 @@ function Invoke-Uninstall {
             Write-Warn "Left $InstallDir in place: it does not hold a sensor install. Remove it by hand if it is one."
         }
     }
+    if (Unregister-InstalledApp $ServiceName) {
+        Write-Info "Removed '$AppsDisplayName' from Windows' installed apps"
+        $removed++
+    }
     if ($removed -eq 0) {
         Write-Info "Nothing to remove: the sensor is not installed on this host."
     } else {
         Write-Info "The sensor is uninstalled. It still appears in the console until you delete it there (Discovery -> Sensors & Agents)."
     }
-    exit 0
+    Exit-Uninstall 0
 }
 #endregion uninstall
 
@@ -444,6 +559,22 @@ if (-not $keepEnrolment) {
 
 Write-Info "Installing sensor binary..."
 Copy-Item -Force -LiteralPath $BinarySource -Destination (Join-Path $InstallDir $InstalledBinaryName)
+
+# --- Windows' installed apps -----------------------------------------------
+# A copy of this installer stays in the install directory for the entry to
+# run. Listed before the service starts: a sensor that then fails to enroll is
+# still installed, and can still be removed from there.
+$InstalledScript = Join-Path $InstallDir $InstalledScriptName
+if ($PSCommandPath -ne $InstalledScript) {
+    Copy-Item -Force -LiteralPath $PSCommandPath -Destination $InstalledScript
+}
+try {
+    $uninstallCommand = Get-AppsUninstallCommand $WindowsPowerShell $InstalledScript $InstallDir
+    Register-InstalledApp $ServiceName (Get-AppsEntryValues $SensorVersion $InstallDir (Join-Path $InstallDir $InstalledBinaryName) $uninstallCommand)
+} catch {
+    Write-Err "Could not list the sensor in Windows' installed apps: $($_.Exception.Message)"
+    exit 1
+}
 
 # --- Write the canonical sensor config ------------------------------------
 # The installer does NOT register the sensor. The sensor registers itself on
@@ -679,4 +810,5 @@ Write-Host "  Logs:    Get-Content -Tail 50 -Wait '$LogFile'"
 Write-Host "  Events:  Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='$ServiceName'} -MaxEvents 20"
 Write-Host "  Stop:    Stop-Service $ServiceName"
 Write-Host "  Restart: Restart-Service $ServiceName"
-Write-Host "  Uninstall: & '$PSCommandPath' -Uninstall"
+Write-Host "  Uninstall: Settings -> Apps -> Installed apps -> $AppsDisplayName"
+Write-Host "             or: & '$InstalledScript' -Uninstall"

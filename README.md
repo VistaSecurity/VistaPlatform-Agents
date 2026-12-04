@@ -117,7 +117,8 @@ Guide: [`docs/device-agent/KUBERNETES.md`](docs/device-agent/KUBERNETES.md).
 To upgrade, run the new release's installer with no key: it keeps the agent's
 identity. A registration key works once; a new key registers the host as a new
 agent. Each installer removes its agent with `--uninstall` (`-Uninstall` on
-Windows).
+Windows). On Windows each agent is also listed in Settings → Apps → Installed
+apps and can be uninstalled from there.
 
 ### Linux host names
 
