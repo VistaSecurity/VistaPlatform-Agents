@@ -118,19 +118,35 @@ that only to replace the agent's identity on purpose.
 | Log | `Get-Content -Tail 50 -Wait "$env:ProgramFiles\VistaDeviceAgent\data\logs\device-agent.log"` (rotates at 10 MB to `device-agent.log.1`) |
 | Service events | `Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='VistaDeviceAgent'} -MaxEvents 20` |
 | Restart | `Restart-Service VistaDeviceAgent` |
-| Uninstall | `.\install-device-agent.ps1 -Uninstall` (elevated) |
+| Uninstall | Settings → Apps → Installed apps → **Vista Platform Device Agent** (see "Uninstall") |
 
 A restart requested from the console stops the agent cleanly and the Service
 Control Manager starts it again.
 
 ## Uninstall
 
-From an elevated PowerShell, in the directory holding the installer:
+The device agent is listed in Windows' installed apps as
+**Vista Platform Device Agent**, published by Vista Security. Remove it there:
+
+- **Settings → Apps → Installed apps**, find **Vista Platform Device Agent**, open its
+  menu and choose **Uninstall**; or
+- **Control Panel → Programs → Programs and Features**, select it and choose
+  **Uninstall**.
+
+Windows asks for Administrator approval, then a PowerShell window shows what
+was removed and waits for Enter.
+
+The same thing from an elevated PowerShell, using the copy of the installer
+kept in the installation:
 
 ```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\install-device-agent.ps1 -Uninstall
+& "$env:ProgramFiles\VistaDeviceAgent\install-device-agent.ps1" -Uninstall
 ```
 
-It stops and removes the `VistaDeviceAgent` service and the installation. The
-agent stays listed in the console until you remove it there.
+Either way it stops and removes the `VistaDeviceAgent` service, the installation
+(configuration, certificates and private key) and the entry in installed apps.
+The agent stays listed in the console until you remove it there.
+
+A device agent installed by a release before the entry existed is not listed. Run the
+newer release's installer once, with no key, to upgrade it and add the entry,
+or uninstall it with that installer's `-Uninstall`.
