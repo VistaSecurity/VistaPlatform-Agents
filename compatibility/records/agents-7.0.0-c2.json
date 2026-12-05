@@ -1,0 +1,448 @@
+{
+  "schema": "vista.agent-compatibility/v1",
+  "record_id": "agents-7.0.0-c2",
+  "issued_at": "2026-12-05T07:31:14Z",
+  "supersedes": "agents-7.0.0-c1",
+  "agents_release": {
+    "version": "7.0.0",
+    "tag": "v7.0.0",
+    "channel": "stable",
+    "nightly_id": null,
+    "source_repo": "https://github.com/VistaSecurity/VistaPlatform-Agents",
+    "source_sha": "805e0a3bf682834bf2f34fb8a830e3132b0a5c5b",
+    "metadata": {
+      "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/agents-release.json",
+      "sha256": "4efff578fdd9d8b7a2d1895b855ae54a31fd71a63ad038b8478f8e5c56ae4483"
+    }
+  },
+  "agents": [
+    {
+      "kind": "sensor",
+      "variant": "default",
+      "version": "7.0.0",
+      "artifacts": [
+        {
+          "os": "linux",
+          "arch": "amd64",
+          "type": "binary",
+          "file": "vista-sensor_7.0.0_linux_amd64",
+          "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-sensor_7.0.0_linux_amd64",
+          "sha256": "fdfef6ae3b58b58884b7c8a2747fc3321ed1919a88be0c942e2477646c0fcc8e",
+          "size": 19701120,
+          "signature": {
+            "bundle_url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-sensor_7.0.0_linux_amd64.sigstore.json",
+            "sha256": "be77bc5203cdd478cb17f7c4e515242f5a24f0be12ae52f669c2324e0e4afba6"
+          },
+          "provenance": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/provenance.intoto.jsonl",
+            "sha256": "3a01564723769bf235b105cda8b3695cffe4b10fa1170b4a08c24c090b6ded07",
+            "predicate_type": "https://slsa.dev/provenance/v1"
+          },
+          "runtime_qualified": true,
+          "native_signing": "none",
+          "requires": [
+            "libpcap"
+          ],
+          "sbom": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-sensor_7.0.0_linux_amd64.cdx.json",
+            "sha256": "fa6d84b04bcb50933f2f610b651617848972d88d3afdd0b36fe8b12c27731feb",
+            "format": "CycloneDX-1.6-json"
+          }
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "type": "binary",
+          "file": "vista-sensor_7.0.0_linux_arm64",
+          "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-sensor_7.0.0_linux_arm64",
+          "sha256": "6fe4703ed60140a86503ee517263c3a34e24348ad05b2828d51539154c56cdae",
+          "size": 18398776,
+          "signature": {
+            "bundle_url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-sensor_7.0.0_linux_arm64.sigstore.json",
+            "sha256": "e1cd88c9b4b49160014e0a126a0dece736efb70faffd0ea1f12856b310c1aab8"
+          },
+          "provenance": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/provenance.intoto.jsonl",
+            "sha256": "3a01564723769bf235b105cda8b3695cffe4b10fa1170b4a08c24c090b6ded07",
+            "predicate_type": "https://slsa.dev/provenance/v1"
+          },
+          "runtime_qualified": true,
+          "native_signing": "none",
+          "requires": [
+            "libpcap"
+          ],
+          "sbom": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-sensor_7.0.0_linux_arm64.cdx.json",
+            "sha256": "194126f31b6770125dc4e42582996179ae50bd103e4cd0988c5b4d4f9562e208",
+            "format": "CycloneDX-1.6-json"
+          }
+        },
+        {
+          "os": "darwin",
+          "arch": "arm64",
+          "type": "binary",
+          "file": "vista-sensor_7.0.0_darwin_arm64",
+          "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-sensor_7.0.0_darwin_arm64",
+          "sha256": "513957e1d883133e994f6edd17d93d04b4846903d54b5b98634515347974f6fe",
+          "size": 19580658,
+          "signature": {
+            "bundle_url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-sensor_7.0.0_darwin_arm64.sigstore.json",
+            "sha256": "499dc1d06cf613310a6fd18fd2e52192904b45faed6aedb0940f9c5e947a65ad"
+          },
+          "provenance": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/provenance.intoto.jsonl",
+            "sha256": "3a01564723769bf235b105cda8b3695cffe4b10fa1170b4a08c24c090b6ded07",
+            "predicate_type": "https://slsa.dev/provenance/v1"
+          },
+          "runtime_qualified": true,
+          "native_signing": "none",
+          "requires": [
+            "libpcap"
+          ],
+          "sbom": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-sensor_7.0.0_darwin_arm64.cdx.json",
+            "sha256": "19e2471c06a6bf8f0eda32b9060e7e9f681035b336555956c82ff8bd3175ed9f",
+            "format": "CycloneDX-1.6-json"
+          }
+        },
+        {
+          "os": "windows",
+          "arch": "amd64",
+          "type": "binary",
+          "file": "vista-sensor_7.0.0_windows_amd64.exe",
+          "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-sensor_7.0.0_windows_amd64.exe",
+          "sha256": "408a09580b2a71035017e8ddb7e71b0adfcb808dd12a0960bab7b3299572a4e6",
+          "size": 20290560,
+          "signature": {
+            "bundle_url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-sensor_7.0.0_windows_amd64.exe.sigstore.json",
+            "sha256": "a82c7f78ec6b8479b21e54bdd630778d1099a255ef7f53f4deaf0d3c9bb0deaf"
+          },
+          "provenance": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/provenance.intoto.jsonl",
+            "sha256": "3a01564723769bf235b105cda8b3695cffe4b10fa1170b4a08c24c090b6ded07",
+            "predicate_type": "https://slsa.dev/provenance/v1"
+          },
+          "runtime_qualified": true,
+          "native_signing": "none",
+          "requires": [
+            "npcap"
+          ],
+          "sbom": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-sensor_7.0.0_windows_amd64.exe.cdx.json",
+            "sha256": "7a918ad69867fe7469e4fdf2b1b2b8fdb3be47a633a09219b2d6f18e8629fdc5",
+            "format": "CycloneDX-1.6-json"
+          }
+        },
+        {
+          "os": "linux",
+          "arch": "any",
+          "type": "installer",
+          "file": "install-sensor.sh",
+          "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/install-sensor.sh",
+          "sha256": "ebe1be2075a13ea517c5bcd5e72ca64ad3d8cf5f746d3ec2602a14c53b41985f",
+          "size": 42983,
+          "signature": {
+            "bundle_url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/install-sensor.sh.sigstore.json",
+            "sha256": "cf1c61e135f2cf281fdc0a5fc5a9f62a2f3a4512fe690d4343908f9691537774"
+          },
+          "provenance": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/provenance.intoto.jsonl",
+            "sha256": "3a01564723769bf235b105cda8b3695cffe4b10fa1170b4a08c24c090b6ded07",
+            "predicate_type": "https://slsa.dev/provenance/v1"
+          },
+          "runtime_qualified": true,
+          "native_signing": "none",
+          "requires": [
+            "libpcap"
+          ]
+        },
+        {
+          "os": "darwin",
+          "arch": "any",
+          "type": "installer",
+          "file": "install-sensor-macos.sh",
+          "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/install-sensor-macos.sh",
+          "sha256": "9ce278d41b5cc4298311bbcbdb818c1b1384327e1e4bc97e468080ea0a89ea13",
+          "size": 31191,
+          "signature": {
+            "bundle_url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/install-sensor-macos.sh.sigstore.json",
+            "sha256": "1871c9d8ca657aeb63f7a00434a86043e40e46d3cb264b5afcbada23dcf4f506"
+          },
+          "provenance": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/provenance.intoto.jsonl",
+            "sha256": "3a01564723769bf235b105cda8b3695cffe4b10fa1170b4a08c24c090b6ded07",
+            "predicate_type": "https://slsa.dev/provenance/v1"
+          },
+          "runtime_qualified": true,
+          "native_signing": "none",
+          "requires": [
+            "libpcap"
+          ]
+        },
+        {
+          "os": "windows",
+          "arch": "any",
+          "type": "installer",
+          "file": "install-sensor.ps1",
+          "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/install-sensor.ps1",
+          "sha256": "05d98e8e17e22cacb2ef6264389fb8bb9749a716c2b5ad76059938b8b4552c09",
+          "size": 38052,
+          "signature": {
+            "bundle_url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/install-sensor.ps1.sigstore.json",
+            "sha256": "55982e66910f36c18b47c614c15f4ca0104308a8f754011c1a6e1d499b3ec02f"
+          },
+          "provenance": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/provenance.intoto.jsonl",
+            "sha256": "3a01564723769bf235b105cda8b3695cffe4b10fa1170b4a08c24c090b6ded07",
+            "predicate_type": "https://slsa.dev/provenance/v1"
+          },
+          "runtime_qualified": true,
+          "native_signing": "none",
+          "requires": [
+            "npcap"
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "device-agent",
+      "variant": "default",
+      "version": "7.0.0",
+      "artifacts": [
+        {
+          "os": "linux",
+          "arch": "amd64",
+          "type": "binary",
+          "file": "vista-device-agent_7.0.0_linux_amd64",
+          "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-device-agent_7.0.0_linux_amd64",
+          "sha256": "232cea29789fd41e72ce1da894e02b1efe8f30a804b87c686f0f426283c79f6c",
+          "size": 21214987,
+          "signature": {
+            "bundle_url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-device-agent_7.0.0_linux_amd64.sigstore.json",
+            "sha256": "6ef9fb6647ee4e55847f29e9c7088dfe758b1180c67dc0c507f236c9796101a9"
+          },
+          "provenance": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/provenance.intoto.jsonl",
+            "sha256": "3a01564723769bf235b105cda8b3695cffe4b10fa1170b4a08c24c090b6ded07",
+            "predicate_type": "https://slsa.dev/provenance/v1"
+          },
+          "runtime_qualified": true,
+          "native_signing": "none",
+          "requires": [],
+          "sbom": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-device-agent_7.0.0_linux_amd64.cdx.json",
+            "sha256": "afe3cd51dd0fa57d6244236d9d0711a1624cc7a8e77f2ccb6853284bf2ffbfae",
+            "format": "CycloneDX-1.6-json"
+          }
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "type": "binary",
+          "file": "vista-device-agent_7.0.0_linux_arm64",
+          "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-device-agent_7.0.0_linux_arm64",
+          "sha256": "4dcd6a691581408d01cfb1ed2dde448c56ba4e8925ce04a93344521e25d15fe9",
+          "size": 19688528,
+          "signature": {
+            "bundle_url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-device-agent_7.0.0_linux_arm64.sigstore.json",
+            "sha256": "93dd36bfe968daccd3d4eaae92e2cc14da9657b4eb5d9f6e5b1266555eb9fb68"
+          },
+          "provenance": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/provenance.intoto.jsonl",
+            "sha256": "3a01564723769bf235b105cda8b3695cffe4b10fa1170b4a08c24c090b6ded07",
+            "predicate_type": "https://slsa.dev/provenance/v1"
+          },
+          "runtime_qualified": true,
+          "native_signing": "none",
+          "requires": [],
+          "sbom": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-device-agent_7.0.0_linux_arm64.cdx.json",
+            "sha256": "7f4fa7c937fda4cf77b382b3cd23708bd6a4fdee15af40ec3b585b2a2f0112ff",
+            "format": "CycloneDX-1.6-json"
+          }
+        },
+        {
+          "os": "darwin",
+          "arch": "arm64",
+          "type": "binary",
+          "file": "vista-device-agent_7.0.0_darwin_arm64",
+          "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-device-agent_7.0.0_darwin_arm64",
+          "sha256": "a4a9f808fc2ad294e11cc42c9f10992889e9ff4ec846decfa965db49db1b5423",
+          "size": 20249090,
+          "signature": {
+            "bundle_url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-device-agent_7.0.0_darwin_arm64.sigstore.json",
+            "sha256": "22e1232ac9e007ee5129db40c01155905b58cfb923e18b4838022dcaf6163e4a"
+          },
+          "provenance": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/provenance.intoto.jsonl",
+            "sha256": "3a01564723769bf235b105cda8b3695cffe4b10fa1170b4a08c24c090b6ded07",
+            "predicate_type": "https://slsa.dev/provenance/v1"
+          },
+          "runtime_qualified": true,
+          "native_signing": "none",
+          "requires": [],
+          "sbom": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-device-agent_7.0.0_darwin_arm64.cdx.json",
+            "sha256": "9943756961bbaacdc9aaec7d44a2eae2b197cbaccff187807d89eb22de28f797",
+            "format": "CycloneDX-1.6-json"
+          }
+        },
+        {
+          "os": "windows",
+          "arch": "amd64",
+          "type": "binary",
+          "file": "vista-device-agent_7.0.0_windows_amd64.exe",
+          "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-device-agent_7.0.0_windows_amd64.exe",
+          "sha256": "e208a0ba1bc5d2e963491b9cf27df7cd44affcffed6135ce86c85620155db6a5",
+          "size": 21723648,
+          "signature": {
+            "bundle_url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-device-agent_7.0.0_windows_amd64.exe.sigstore.json",
+            "sha256": "b43511c1a6db864a3f05d3edf54fe482acd885caef25dcf64f54f46c78051cf1"
+          },
+          "provenance": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/provenance.intoto.jsonl",
+            "sha256": "3a01564723769bf235b105cda8b3695cffe4b10fa1170b4a08c24c090b6ded07",
+            "predicate_type": "https://slsa.dev/provenance/v1"
+          },
+          "runtime_qualified": true,
+          "native_signing": "none",
+          "requires": [],
+          "sbom": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/vista-device-agent_7.0.0_windows_amd64.exe.cdx.json",
+            "sha256": "008711d246d613883280446990338f3f1d63766c2643339b80f2378a8cd42bf1",
+            "format": "CycloneDX-1.6-json"
+          }
+        },
+        {
+          "os": "linux",
+          "arch": "any",
+          "type": "installer",
+          "file": "install-device-agent.sh",
+          "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/install-device-agent.sh",
+          "sha256": "6aeac9d422bfaf20c947d56338c7772159eadd38620edeace924043b781af510",
+          "size": 29940,
+          "signature": {
+            "bundle_url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/install-device-agent.sh.sigstore.json",
+            "sha256": "008ae726df650b66515716be4f0b102823688d71fc1c762c0855df7db30a5cc7"
+          },
+          "provenance": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/provenance.intoto.jsonl",
+            "sha256": "3a01564723769bf235b105cda8b3695cffe4b10fa1170b4a08c24c090b6ded07",
+            "predicate_type": "https://slsa.dev/provenance/v1"
+          },
+          "runtime_qualified": true,
+          "native_signing": "none",
+          "requires": []
+        },
+        {
+          "os": "darwin",
+          "arch": "any",
+          "type": "installer",
+          "file": "install-device-agent-macos.sh",
+          "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/install-device-agent-macos.sh",
+          "sha256": "44670e34a081039f0d56b975e225960989a9a70049c48648bbe232039e6a706c",
+          "size": 29278,
+          "signature": {
+            "bundle_url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/install-device-agent-macos.sh.sigstore.json",
+            "sha256": "c9e76d71e27a9532eed553b3497145e8b01020ab941d1014517604540a780afd"
+          },
+          "provenance": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/provenance.intoto.jsonl",
+            "sha256": "3a01564723769bf235b105cda8b3695cffe4b10fa1170b4a08c24c090b6ded07",
+            "predicate_type": "https://slsa.dev/provenance/v1"
+          },
+          "runtime_qualified": true,
+          "native_signing": "none",
+          "requires": []
+        },
+        {
+          "os": "windows",
+          "arch": "any",
+          "type": "installer",
+          "file": "install-device-agent.ps1",
+          "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/install-device-agent.ps1",
+          "sha256": "c9b87216c528b89cbeb3e12871563a9886020934d412dc1fe6108bcf79973129",
+          "size": 33149,
+          "signature": {
+            "bundle_url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/install-device-agent.ps1.sigstore.json",
+            "sha256": "49491788edcdcbf6333dc56375cebf884ed2d28dd1b9942c19e9ae97432d0e38"
+          },
+          "provenance": {
+            "url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/provenance.intoto.jsonl",
+            "sha256": "3a01564723769bf235b105cda8b3695cffe4b10fa1170b4a08c24c090b6ded07",
+            "predicate_type": "https://slsa.dev/provenance/v1"
+          },
+          "runtime_qualified": true,
+          "native_signing": "none",
+          "requires": []
+        }
+      ]
+    }
+  ],
+  "protocol": {
+    "managed_versions": [
+      1
+    ],
+    "capabilities": {
+      "sensor": [
+        "identity_dns_v1",
+        "scan_plan_v1",
+        "verify_certificate_v1"
+      ],
+      "device-agent": [
+        "device_discovery",
+        "host_crypto_v1",
+        "kubernetes_inventory_v1"
+      ]
+    },
+    "output_versions": []
+  },
+  "modes": {
+    "managed": "pending",
+    "standalone": "none"
+  },
+  "platform_compatibility": [
+    {
+      "editions": [
+        "core"
+      ],
+      "platform_versions": [
+        "7.0.0"
+      ],
+      "status": "tested",
+      "tested_at": "2026-12-05T07:31:02Z",
+      "qualification_ref": "qual-core-7.0.0-d1199302b"
+    },
+    {
+      "editions": [
+        "enterprise"
+      ],
+      "platform_versions": [
+        "7.0.0"
+      ],
+      "status": "pending",
+      "tested_at": null,
+      "qualification_ref": null
+    },
+    {
+      "editions": [
+        "msp"
+      ],
+      "platform_versions": [
+        "7.0.0"
+      ],
+      "status": "pending",
+      "tested_at": null,
+      "qualification_ref": null
+    }
+  ],
+  "signer": {
+    "issuer": "https://token.actions.githubusercontent.com",
+    "identity": "https://github.com/VistaSecurity/VistaPlatform-Agents/.github/workflows/compatibility.yml@refs/heads/main"
+  },
+  "notices": {
+    "license": "Apache-2.0",
+    "third_party_notices_url": "https://github.com/VistaSecurity/VistaPlatform-Agents/releases/download/v7.0.0/THIRD_PARTY_LICENSES",
+    "third_party_notices_sha256": "d2e69dc49ee80adaac771dbfdc28f9a62b67b3881401f30043bf2ad8022a8b90"
+  }
+}
