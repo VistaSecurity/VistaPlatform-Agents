@@ -86,7 +86,15 @@ start_package() {
   [ -f "$assets/$published" ] || { echo "smoke.sh: $published is missing" >&2; exit 1; }
   mkdir -p "$work/$kind-$at"
   if [ "$os" = windows ]; then
-    unzip -q "$assets/$pkg" -d "$work/$kind-$at"
+    # The windows-2025 runner image stopped shipping unzip (2026-12-14); Windows'
+    # own tar (bsdtar) reads a zip. Git Bash's tar is GNU tar and does not.
+    if command -v unzip >/dev/null 2>&1; then
+      unzip -q "$assets/$pkg" -d "$work/$kind-$at"
+    else
+      wintar="$(cygpath -u "${SYSTEMROOT:?}")/System32/tar.exe"
+      [ -x "$wintar" ] || { echo "smoke.sh: neither unzip nor $wintar is on this runner" >&2; exit 1; }
+      "$wintar" -xf "$(cygpath -w "$assets/$pkg")" -C "$(cygpath -w "$work/$kind-$at")"
+    fi
   else
     tar -xzf "$assets/$pkg" -C "$work/$kind-$at"
   fi
