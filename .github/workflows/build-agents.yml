@@ -61,8 +61,8 @@ permissions:
   contents: read
 
 env:
-  GO_VERSION: '1.26.11'
-  GOTOOLCHAIN: go1.26.11
+  GO_VERSION: '1.26.12'
+  GOTOOLCHAIN: go1.26.12
   GOWORK: 'off'
   GOFLAGS: -mod=readonly
   NODE_VERSION: '24'

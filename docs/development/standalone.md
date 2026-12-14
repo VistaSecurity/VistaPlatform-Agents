@@ -151,7 +151,7 @@ the release. Prefer an additive change.
 ## Building and checking
 
 ```bash
-export GOWORK=off GOTOOLCHAIN=go1.26.11
+export GOWORK=off GOTOOLCHAIN=go1.26.12
 go test -race ./shared/agentoutput/... ./cmd/... ./internal/sensor/capture/... ./shared/sensordispatch/planrun/...
 golangci-lint run ./...
 GOFLAGS=-mod=readonly go mod tidy -diff   # a new import in a test needs its go.sum lines
