@@ -2,6 +2,8 @@ package deviceinterrogation
 
 import (
 	"encoding/json"
+	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -49,12 +51,48 @@ type fortinetCmdbInterface struct {
 
 // fortinetMonitorInterface is the running view of one interface.
 type fortinetMonitorInterface struct {
-	Name  string   `json:"name"`
-	Link  *bool    `json:"link"`
-	Speed fortiInt `json:"speed"`
-	MAC   string   `json:"mac"`
-	IP    string   `json:"ip"`
-	Mask  string   `json:"mask"`
+	Name  string    `json:"name"`
+	Link  *bool     `json:"link"`
+	Speed fortiInt  `json:"speed"`
+	MAC   string    `json:"mac"`
+	IP    string    `json:"ip"`
+	Mask  fortiMask `json:"mask"`
+}
+
+// fortiMask is a monitor entry's netmask: a prefix LENGTH as a JSON number on
+// FortiOS 7.x (`"mask": 24`, `0` on a port with no address), a dotted string on
+// the form older fixtures here assumed. Either decodes; a type this does not
+// recognise reads as empty rather than failing the entry it sits in, because
+// fortinetDecode skips an item that does not decode and an interface dropped
+// for its mask loses its MAC, link state and speed with it.
+type fortiMask string
+
+func (m *fortiMask) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(strings.TrimSpace(string(b)), `"`)
+	if n, err := strconv.ParseFloat(s, 64); err == nil && n == float64(int(n)) && n >= 0 && n <= 128 {
+		*m = fortiMask(strconv.Itoa(int(n)))
+		return nil
+	}
+	if net.ParseIP(s) != nil {
+		*m = fortiMask(s)
+		return nil
+	}
+	*m = ""
+	return nil
+}
+
+// fortinetMonitorCIDR is the "addr/len" a monitor entry states: the address
+// with its prefix length (a numeric mask) or its dotted netmask. An address
+// with no usable mask is the bare address.
+func fortinetMonitorCIDR(ip string, mask fortiMask) string {
+	m := strings.TrimSpace(string(mask))
+	if n, err := strconv.Atoi(m); err == nil {
+		if a, err := netip.ParseAddr(strings.TrimSpace(ip)); err == nil && n >= 0 && n <= a.BitLen() {
+			return netip.PrefixFrom(a, n).String()
+		}
+		return strings.TrimSpace(ip)
+	}
+	return cidrFromAddressAndMask(ip, m)
 }
 
 // fortiInt is a FortiOS integer: a JSON number, or a numeric string on a few
@@ -193,7 +231,7 @@ func fortinetNetwork(configured, running, arp []map[string]interface{}) *vendorN
 			}
 		}
 		if len(ifc.Addresses) == 0 {
-			if a := netAddressFromCIDR(cidrFromAddressAndMask(r.IP, r.Mask)); a != "" {
+			if a := netAddressFromCIDR(fortinetMonitorCIDR(r.IP, r.Mask)); a != "" {
 				ifc.Addresses = append(ifc.Addresses, netAddr{Address: a, VRF: vrfOf[strings.ToLower(name)]})
 			}
 		}
