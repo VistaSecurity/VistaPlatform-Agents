@@ -274,7 +274,7 @@ test('a container build carries exactly the tags its image declares, and no othe
   const surface = loadSurface();
   for (const agent of surface.agents.filter((a) => a.image)) {
     const info = buildInfoFor(agent, { os: 'linux', arch: 'amd64', cgo: false }, '5.3.0');
-    const expect = { modulePath: MODULE, command: agent.command, goos: 'linux', goarch: 'amd64', cgo: false, version: '5.3.0', sourceSha: SHA, goVersion: 'go1.26.11' };
+    const expect = { modulePath: MODULE, command: agent.command, goos: 'linux', goarch: 'amd64', cgo: false, version: '5.3.0', sourceSha: SHA, goVersion: 'go1.26.12' };
     assert.ok(checkBuildInfo(info, { ...expect, tags: agent.image.build_tags }).some((e) => e.startsWith('build tags')), 'a build without the tags passed as a container build');
     info.Settings.push({ Key: '-tags', Value: agent.image.build_tags });
     assert.deepEqual(checkBuildInfo(info, { ...expect, tags: agent.image.build_tags }), []);
