@@ -37,27 +37,30 @@ type capturedPacket struct {
 
 // PacketCapture handles network packet capture
 type PacketCapture struct {
-	config             *config.Config
-	interfaces         []string
-	handles            []*pcapHandle
-	ctx                context.Context
-	cancel             context.CancelFunc
-	wg                 sync.WaitGroup // captureInterface goroutines
-	workerWg           sync.WaitGroup // runWorker goroutines
-	flushWg            sync.WaitGroup // the periodic stale-flush goroutine
-	stopOnce           sync.Once
-	discoveries        chan *models.CryptoDiscovery
-	errors             chan error
-	cache              *cache.ConnectionCache // Connection deduplication cache
-	workers            chan capturedPacket    // bounded worker pool input
-	assembler          *tcpassembly.Assembler
-	streamFactory      *TLSStreamFactory
-	sshStreamFactory   *SSHStreamFactory
-	sshAssembler       *tcpassembly.Assembler
-	starttlsFactory    *STARTTLSStreamFactory
-	starttlsAssembler  *tcpassembly.Assembler
-	smbFactory         *SMBStreamFactory
-	smbAssembler       *tcpassembly.Assembler
+	config            *config.Config
+	interfaces        []string
+	handles           []*pcapHandle
+	ctx               context.Context
+	cancel            context.CancelFunc
+	wg                sync.WaitGroup // captureInterface goroutines
+	workerWg          sync.WaitGroup // runWorker goroutines
+	flushWg           sync.WaitGroup // the periodic stale-flush goroutine
+	stopOnce          sync.Once
+	discoveries       chan *models.CryptoDiscovery
+	errors            chan error
+	cache             *cache.ConnectionCache // Connection deduplication cache
+	workers           chan capturedPacket    // bounded worker pool input
+	assembler         *tcpassembly.Assembler
+	streamFactory     *TLSStreamFactory
+	sshStreamFactory  *SSHStreamFactory
+	sshAssembler      *tcpassembly.Assembler
+	starttlsFactory   *STARTTLSStreamFactory
+	starttlsAssembler *tcpassembly.Assembler
+	smbFactory        *SMBStreamFactory
+	smbAssembler      *tcpassembly.Assembler
+	// anyPort recognises handshakes on ports no table names; nil when
+	// capture.anyPortHandshakes is off. See anyport.go.
+	anyPort            *anyPortFlows
 	kerberosTCPFactory *KerberosTCPStreamFactory
 	krbTCPAssembler    *tcpassembly.Assembler
 	modbusFactory      *ModbusStreamFactory
@@ -129,6 +132,11 @@ func newPacketCapture(cfg *config.Config, discoveryBuffer int) *PacketCapture {
 	extraPorts := newExtraTLSPorts(cfg.Capture.ExtraPortsToMonitor)
 
 	streamFactory := NewTLSStreamFactory(discoveries, cfg.SensorID, connCache, cfg.Capture.EnableSTARTTLS, starttlsPorts, extraPorts)
+	var anyPort *anyPortFlows
+	if anyPortEnabled(cfg) {
+		anyPort = newAnyPortFlows()
+		streamFactory.anyPort = anyPort
+	}
 	pool := tcpassembly.NewStreamPool(streamFactory)
 	assembler := tcpassembly.NewAssembler(pool)
 	assembler.MaxBufferedPagesPerConnection = 16
@@ -248,6 +256,7 @@ func newPacketCapture(cfg *config.Config, discoveryBuffer int) *PacketCapture {
 		starttlsAssembler:  starttlsAssembler,
 		smbFactory:         smbFactory,
 		smbAssembler:       smbAssemblerInst,
+		anyPort:            anyPort,
 		kerberosTCPFactory: krbTCPFactory,
 		krbTCPAssembler:    krbTCPAssembler,
 		modbusFactory:      modbusFactory,
@@ -408,6 +417,9 @@ func (pc *PacketCapture) flushAssemblersOlderThan(cutoff time.Time) {
 		if a != nil {
 			a.FlushOlderThan(cutoff)
 		}
+	}
+	if pc.anyPort != nil {
+		pc.anyPort.evictOlderThan(cutoff)
 	}
 }
 
@@ -620,8 +632,16 @@ func buildBPFFilter(cfg *config.Config) string {
 	if cfg.Capture.EnableKerberos {
 		udpParts = append(udpParts, "udp port 88")
 	}
+	// With capture.handshakePacketsOnly the TLS and SSH ports are not admitted
+	// whole: hsPorts collects them for handshakeOnlyPortTerm instead.
+	handshakeOnly := cfg.Capture.HandshakePacketsOnly
+	var hsPorts []string
 	// TCP 3389 for RDP (which uses TLS over TCP), TCP 445 for SMB, TCP 88 for Kerberos
 	tcpExtra := []string{"tcp port 3389"}
+	if handshakeOnly {
+		hsPorts = append(append(hsPorts, basePorts...), "3389")
+		tcpExtra = nil
+	}
 	if cfg.Capture.EnableSMB {
 		tcpExtra = append(tcpExtra, "tcp port 445")
 	}
@@ -632,7 +652,12 @@ func buildBPFFilter(cfg *config.Config) string {
 	// routes to the existing TLS assembler (handled automatically by the
 	// "TLS" protocol classification once 802 is in getProtocolFromPort).
 	if cfg.Capture.EnableModbus {
-		tcpExtra = append(tcpExtra, "tcp port 502", "tcp port 802")
+		tcpExtra = append(tcpExtra, "tcp port 502")
+		if handshakeOnly {
+			hsPorts = append(hsPorts, "802")
+		} else {
+			tcpExtra = append(tcpExtra, "tcp port 802")
+		}
 	}
 	// MMS / ICCP on 102 — routes to BOTH the MMS assembler (plaintext path)
 	// and the TLS assembler (TLS-wrapped MMS / ICCP per IEC 62351-3). One
@@ -662,8 +687,10 @@ func buildBPFFilter(cfg *config.Config) string {
 		udpParts = append(udpParts, "udp port 5094")
 	}
 	filterParts := make([]string, 0, len(basePorts)+len(udpParts)+len(tcpExtra)+len(cfg.Capture.ExtraPortsToMonitor)+len(cfg.Capture.STARTTLSPorts))
-	for _, p := range basePorts {
-		filterParts = append(filterParts, "tcp port "+p)
+	if !handshakeOnly {
+		for _, p := range basePorts {
+			filterParts = append(filterParts, "tcp port "+p)
+		}
 	}
 	filterParts = append(filterParts, udpParts...)
 	filterParts = append(filterParts, tcpExtra...)
@@ -671,7 +698,14 @@ func buildBPFFilter(cfg *config.Config) string {
 		if !validCapturePort(p) {
 			continue // reported by newExtraTLSPorts; a bad term would fail the whole filter compile
 		}
+		if handshakeOnly {
+			hsPorts = append(hsPorts, strconv.Itoa(p))
+			continue
+		}
 		filterParts = append(filterParts, fmt.Sprintf("tcp port %d", p))
+	}
+	if handshakeOnly {
+		filterParts = append(filterParts, handshakeOnlyPortTerm(hsPorts))
 	}
 	// STARTTLS ports for plaintext protocols that may upgrade to TLS
 	if cfg.Capture.EnableSTARTTLS {
@@ -686,7 +720,19 @@ func buildBPFFilter(cfg *config.Config) string {
 	if cfg.Capture.HostObservation {
 		filterParts = append(filterParts, hostobs.BPFTerms(hostObsConfig(cfg))...)
 	}
+	// The start of a handshake on any port. Last, so the terms above read as
+	// they always have.
+	if anyPortEnabled(cfg) {
+		filterParts = append(filterParts, anyPortBPFTerms(cfg)...)
+	}
 	return strings.Join(filterParts, " or ")
+}
+
+// anyPortEnabled reports whether handshakes are recognised by content on
+// ports no table names. Admitting only handshake packets on the well-known
+// ports depends on it, so that setting turns it on.
+func anyPortEnabled(cfg *config.Config) bool {
+	return cfg.Capture.AnyPortHandshakes || cfg.Capture.HandshakePacketsOnly
 }
 
 // startInterfaceCapture opens one capture device, already resolved by
@@ -867,17 +913,49 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 		}
 	}
 
+	// A TCP segment on ports no table names: ask what its bytes are. A flow
+	// recognised earlier is followed; otherwise the segment has to begin a
+	// handshake. One exception to "the port tables win": SSH on a TLS port
+	// (443 is the usual one) begins with an identification string no TLS
+	// stream does, so it goes to the SSH decoder.
+	var anyPortTCP anyPortVerdict
+	if pc.anyPort != nil {
+		if tcp, ok := packet.Layer(layers.LayerTypeTCP).(*layers.TCP); ok {
+			// "No table names" means neither end: a reply from a port some
+			// other decoder owns (STARTTLS, SMB, ...) is that decoder's
+			// business and stays out of here.
+			unclaimed := protocol == "" && pc.tcpProtocolForPort(getPortNumber(srcPort)) == ""
+			if unclaimed || (protocol == protoTLS && (isSSHBanner(tcp.Payload) || isSSHKexInit(tcp.Payload))) {
+				v := pc.anyPort.classify(networkLayer.NetworkFlow(), tcp, packet.Metadata().Timestamp)
+				if v.protocol == protoSSH && v.fromServer {
+					// The SSH decoder reads client -> server bytes only and
+					// would record the client as a server if handed these.
+					return
+				}
+				if v.protocol != "" {
+					protocol, anyPortTCP = v.protocol, v
+				}
+			}
+		}
+	}
+
 	// A datagram is classified by the UDP table too: 51820 (WireGuard) and
 	// 1194 (OpenVPN) have no entry in the TCP-oriented getProtocolFromPort, so
 	// returning on its empty result here dropped them before the UDP branch
 	// below ever ran. Destination port only, as with TCP: decoders report the
 	// destination as the service, so a reply (service port as source) would be
 	// recorded against the client's ephemeral port.
-	var udpDstProto string
+	var udpDstProto, udpContentProto string
 	if udp, ok := packet.Layer(layers.LayerTypeUDP).(*layers.UDP); ok {
 		udpDstProto = getUDPProtocolFromPort(int(udp.DstPort))
+		// Neither port is in the UDP table: the datagram may still begin a
+		// handshake. A reply FROM a table port is left alone, as it always
+		// was.
+		if pc.anyPort != nil && udpDstProto == "" && getUDPProtocolFromPort(int(udp.SrcPort)) == "" {
+			udpContentProto = udpContentProtocol(udp.Payload, pc.config)
+		}
 	}
-	if protocol == "" && udpDstProto == "" {
+	if protocol == "" && udpDstProto == "" && udpContentProto == "" {
 		return
 	}
 
@@ -890,6 +968,10 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 			if udpProto == "" {
 				udpProto = getUDPProtocolFromPort(udpSrcPort)
 			}
+			byContent := false
+			if udpProto == "" && udpContentProto != "" {
+				udpProto, byContent = udpContentProto, true
+			}
 			if udpProto != "" {
 				appLayer := packet.ApplicationLayer()
 				if appLayer != nil {
@@ -900,7 +982,18 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 						// Dedup after a successful decode, as the VPN decoders do:
 						// one discovery per flow per TTL, not one per Initial.
 						if d := parseQUICInitial(payload, srcIP, dstIP, getPortNumber(srcPort), getPortNumber(dstPort), pc.config.SensorID, iface, pc.config.Capture.EnableQUICDecrypt); d != nil {
-							discovery = pc.dedupUDPDiscovery(d, quicDedupKey(d))
+							// Off the well-known port nothing says which end is
+							// the server, and a server's Initial looks like a
+							// client's. Only the client's decrypts (its keys come
+							// from the connection ID it carries), so a decoded
+							// ClientHello is the proof the destination is the
+							// service; anything less is not reported.
+							if byContent && d.RawMetadata["ja3_hash"] == nil {
+								d = nil
+							}
+							if d != nil {
+								discovery = pc.dedupUDPDiscovery(d, quicDedupKey(d))
+							}
 						}
 					case "IKE":
 						// IKE may be on NAT-T (port 4500) with 4-byte non-ESP marker
@@ -931,6 +1024,9 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 						if pc.config.Capture.EnableHARTIP {
 							discovery = parseHARTIPPacket(payload, srcIP, dstIP, getPortNumber(srcPort), getPortNumber(dstPort), pc.config.SensorID, iface, pc.cache)
 						}
+					}
+					if discovery != nil && byContent && discovery.RawMetadata != nil {
+						discovery.RawMetadata[identifiedByKey] = identifiedByHandshake
 					}
 					if discovery != nil {
 						select {
@@ -975,6 +1071,13 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 				pc.hartipFactory.RegisterIfaceForFlow(flowKey, iface)
 			}
 			pc.assemblerMu.Lock()
+			if anyPortTCP.prime {
+				a := pc.assembler
+				if protocol == protoSSH {
+					a = pc.sshAssembler
+				}
+				primeAssembler(a, networkLayer.NetworkFlow(), tcp, packet.Metadata().Timestamp)
+			}
 			if protocol == "SSH" {
 				pc.sshAssembler.AssembleWithTimestamp(
 					networkLayer.NetworkFlow(),

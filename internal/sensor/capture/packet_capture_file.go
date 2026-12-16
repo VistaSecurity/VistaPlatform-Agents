@@ -18,7 +18,7 @@ import (
 const fileFlushEvery = 1024
 
 // RunFile decodes a capture file (pcap or pcapng, whatever libpcap opens)
-// through the same filter and decoders as live capture, then runs Stop: every
+// through the same decoders as live capture, then runs Stop: every
 // reassembly buffer is flushed and the discoveries channel is closed. The
 // caller drains GetDiscoveries concurrently, as it does for live capture; the
 // channel is closed whatever RunFile returns.
@@ -40,8 +40,16 @@ func (pc *PacketCapture) RunFile(ctx context.Context, path string) error {
 	}
 	// Stop closes it with the live handles.
 	pc.handles = append(pc.handles, handle)
-	if err := handle.SetBPFFilter(buildBPFFilter(pc.config)); err != nil {
-		return fmt.Errorf("cannot apply the capture filter to %s: %w", path, err)
+	// The capture filter exists to keep a live interface's volume from the
+	// sensor. A file has no such pressure, and the filter's any-port terms
+	// admit only the packet that begins a handshake; with every packet
+	// offered, a connection recognised by its first bytes is followed to the
+	// end, certificate chain included. Without any-port recognition the port
+	// filter is what decides what is decoded, so it is kept.
+	if !anyPortEnabled(pc.config) {
+		if err := handle.SetBPFFilter(buildBPFFilter(pc.config)); err != nil {
+			return fmt.Errorf("cannot apply the capture filter to %s: %w", path, err)
+		}
 	}
 	pc.startDecoders()
 

@@ -24,6 +24,10 @@ func runCapture(env standaloneEnv, args []string) int {
 		iface    string
 		duration time.Duration
 		output   outputFlags
+		// knownPortsOnly and handshakeOnly choose how much of the wire is
+		// looked at; see config.CaptureConfig.AnyPortHandshakes.
+		knownPortsOnly bool
+		handshakeOnly  bool
 	)
 	fs := newFlagSet(env, "capture", "--pcap FILE | --interface IF --duration D [output flags]",
 		"Decode TLS, SSH, STARTTLS, QUIC, IKE, WireGuard, OpenVPN, SMB, Kerberos, the OT protocols and\n"+
@@ -33,11 +37,17 @@ func runCapture(env standaloneEnv, args []string) int {
 	fs.StringVar(&pcapPath, "pcap", "", "read the capture `FILE` (pcap or pcapng) to the end; needs no privileges")
 	fs.StringVar(&iface, "interface", "", "capture live on interface `IF` (needs --duration)")
 	fs.DurationVar(&duration, "duration", 0, "how long to capture live, e.g. 10m (required with --interface; Ctrl-C ends early)")
+	fs.BoolVar(&knownPortsOnly, "known-ports-only", false, "decode only the ports the sensor knows; by default a TLS, SSH, QUIC or WireGuard handshake is recognised on any port")
+	fs.BoolVar(&handshakeOnly, "handshake-packets-only", false, "live capture: take only the packets that begin a handshake, on every port; much less traffic is read, and what follows the hellos (a TLS 1.2 certificate chain) is not seen")
 	output.register(fs)
 	if code, ok := parseFlags(fs, args); !ok {
 		return code
 	}
 	switch {
+	case knownPortsOnly && handshakeOnly:
+		return usageError(env, "capture", "--known-ports-only and --handshake-packets-only cannot be used together: the second recognises handshakes on every port")
+	case handshakeOnly && pcapPath != "":
+		return usageError(env, "capture", "--handshake-packets-only applies to --interface only: a capture file is read whole")
 	case pcapPath == "" && iface == "":
 		return usageError(env, "capture", "name what to read: --pcap FILE, or --interface IF --duration D")
 	case pcapPath != "" && iface != "":
@@ -63,6 +73,13 @@ func runCapture(env standaloneEnv, args []string) int {
 	}
 
 	cfg := standaloneCaptureConfig(iface)
+	if knownPortsOnly {
+		cfg.Capture.AnyPortHandshakes = false
+		cfg.Capture.HandshakePacketsOnly = false
+	}
+	if handshakeOnly {
+		cfg.Capture.HandshakePacketsOnly = true
+	}
 	var pc *capture.PacketCapture
 	if pcapPath != "" {
 		pc = capture.NewFileCapture(cfg)
