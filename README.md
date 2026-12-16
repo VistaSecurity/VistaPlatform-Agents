@@ -1,3 +1,17 @@
+<div align="center">
+
+<a href="https://www.vistasecurity.io/standalone-agents/"><img src="docs/assets/banner.svg" alt="Vista Platform agents: find the cryptography your network uses" width="100%"></a>
+
+[![Release](https://img.shields.io/github/v/release/VistaSecurity/VistaPlatform-Agents?label=release&color=3772fe)](https://github.com/VistaSecurity/VistaPlatform-Agents/releases/latest)
+[![Licence](https://img.shields.io/badge/licence-Apache--2.0-8dd9d1)](LICENSE)
+[![Go version](https://img.shields.io/github/go-mod/go-version/VistaSecurity/VistaPlatform-Agents?color=3772fe)](go.mod)
+[![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-3772fe)](#which-file-do-i-need)
+[![Signed with Sigstore](https://img.shields.io/badge/releases-signed%20with%20Sigstore-8dd9d1)](docs/verify-release.md)
+
+[Quick start](#quick-start) ◆ [Documentation](docs/README.md) ◆ [Verify a download](docs/verify-release.md) ◆ [Releases](https://github.com/VistaSecurity/VistaPlatform-Agents/releases) ◆ [Vista Platform](https://www.vistasecurity.io)
+
+</div>
+
 # Vista Platform agents
 
 **Find the cryptography your network actually uses.** Two open-source
