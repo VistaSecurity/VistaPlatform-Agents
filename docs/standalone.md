@@ -152,8 +152,16 @@ The sensor then reads a small fraction of the traffic, which suits a busy
 interface: a port is read whole only while one of its endpoints is being
 followed after an incomplete record.
 
-If the decoders cannot keep up with the interface, the summary says how many
-packets were dropped and the result is marked partial (exit 2).
+A live capture can lose packets before any decoder sees them: the kernel
+drops what arrives while its capture buffer is full (the sensor fell behind
+for longer than the buffer holds), the interface or its driver can drop
+packets, and the sensor drops what it read when its decoders cannot keep up.
+The summary has a warning for each with its count, and the result is marked
+partial (exit 2), since what those packets carried is missing. Kernel drops
+are the ones a setting changes: the buffer is 32 MiB per interface, and
+`BUFFER_SIZE=<bytes>` in the environment raises it (up to 256 MiB). The
+interface's count is the interface's own and covers all its traffic, not only
+the packets the capture would have admitted.
 
 ## Scan addresses you name
 

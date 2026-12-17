@@ -412,8 +412,11 @@ func TestAPortAdmittedWholeNeedsNoFollowing(t *testing.T) {
 // nothing is followed: an endpoint counted as followed and never read would
 // be a number that means nothing.
 func TestFollowingIsOffWhenNoSecondHandleOpens(t *testing.T) {
-	prev := pcapOpenLive
-	t.Cleanup(func() { pcapOpenLive = prev })
+	prev, prevActivate := pcapOpenLive, pcapActivateLive
+	t.Cleanup(func() { pcapOpenLive, pcapActivateLive = prev, prevActivate })
+	pcapActivateLive = func(string, liveOptions) (*pcapHandle, error) {
+		return nil, errors.New("no such device")
+	}
 	pcapOpenLive = func(string, int32, bool, time.Duration) (*pcapHandle, error) {
 		return nil, errors.New("no such device")
 	}

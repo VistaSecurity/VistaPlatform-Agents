@@ -54,6 +54,8 @@ func pcapIsTimeout(err error) bool { return errors.Is(err, errNoCaptureTimeout) 
 func pcapTimeoutError() error { return errNoCaptureTimeout }
 
 func pcapOpenLive(string, int32, bool, time.Duration) (*pcapHandle, error) { return nil, ErrNotBuilt }
+func pcapActivateLive(string, liveOptions) (*pcapHandle, error)            { return nil, ErrNotBuilt }
+func pcapHandleStats(*pcapHandle) (pcapCounters, error)                    { return pcapCounters{}, ErrNotBuilt }
 func pcapOpenOffline(string) (*pcapHandle, error)                          { return nil, ErrNotBuilt }
 func pcapFindAllDevs() ([]pcapInterface, error)                            { return nil, ErrNotBuilt }
 

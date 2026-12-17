@@ -40,10 +40,68 @@ func pcapIsTimeout(err error) bool {
 func pcapTimeoutError() error { return pcap.NextErrorTimeoutExpired }
 
 var (
-	pcapOpenLive    = pcap.OpenLive
+	// pcapOpenLive opens a device with the capture library's own buffer: the
+	// short-lived probe of a device, and the fallback when a handle with the
+	// buffer asked for cannot be activated (openLiveHandle).
+	pcapOpenLive = pcap.OpenLive
+	// pcapActivateLive opens a device with an explicit kernel buffer.
+	pcapActivateLive = activateLive
+	// pcapHandleStats reads a handle's statistics; see readCaptureStats for
+	// when that is safe.
+	pcapHandleStats = handleStats
 	pcapOpenOffline = pcap.OpenOffline
 	pcapFindAllDevs = pcap.FindAllDevs
 )
+
+// activateLive opens device as pcap.OpenLive does, through the capture
+// library's two-step open so the kernel buffer can be set. pcap.OpenLive
+// (pcap_open_live) is pcap_create, the snapshot length, promiscuous mode and
+// read timeout, then pcap_activate; gopacket's InactiveHandle is the same
+// calls, and Activate puts the handle in non-blocking mode only for a
+// positive timeout, as OpenLive does, so pcapBlockForever still blocks and
+// pcapFollowReadTimeout still returns after its timeout. Two differences:
+// packet times are read at nanosecond precision where the system offers it,
+// and a warning from pcap_activate (which pcap_open_live accepts) is an error
+// here; openLiveHandle then falls back to pcapOpenLive.
+func activateLive(device string, o liveOptions) (*pcapHandle, error) {
+	in, err := pcap.NewInactiveHandle(device)
+	if err != nil {
+		return nil, err
+	}
+	// After a successful Activate the inactive handle no longer owns the
+	// capture handle, and CleanUp closes nothing.
+	defer in.CleanUp()
+	if err := in.SetSnapLen(o.snapLen); err != nil {
+		return nil, err
+	}
+	if err := in.SetPromisc(o.promisc); err != nil {
+		return nil, err
+	}
+	if err := in.SetTimeout(o.timeout); err != nil {
+		return nil, err
+	}
+	if o.bufferSize > 0 {
+		if err := in.SetBufferSize(o.bufferSize); err != nil {
+			return nil, err
+		}
+	}
+	return in.Activate()
+}
+
+// handleStats reads the capture library's counters of an open live handle.
+func handleStats(h *pcapHandle) (pcapCounters, error) {
+	s, err := h.Stats()
+	if err != nil {
+		return pcapCounters{}, err
+	}
+	// The library keeps them as unsigned 32-bit numbers; gopacket widens them
+	// to int. Narrowing back keeps the wrap at 2^32 that countUp expects.
+	return pcapCounters{
+		received:  uint32(s.PacketsReceived),
+		dropped:   uint32(s.PacketsDropped),
+		ifDropped: uint32(s.PacketsIfDropped),
+	}, nil
+}
 
 // pcapSetFilter sets a handle's filter to expr, or, for "", to one that admits
 // nothing. The filter language has no way to say "nothing" (the compiler

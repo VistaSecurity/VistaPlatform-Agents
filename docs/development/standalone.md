@@ -80,6 +80,23 @@ follow filter admits and that the fullest one fits the kernel's 4,096
 instructions with half spare. `Stop` closes the handles under the lock the
 filter change takes (`whileOpen`), so a filter is never set on a closed handle.
 
+Every live handle is opened through `openLiveHandle` (`capture_buffer.go`)
+with an explicit kernel buffer: `capture.bufferSize` for the main handle,
+raised to `config.DefaultCaptureBufferSize` and capped by `mainBufferSize`, a
+fixed `followCaptureBuffer` for the follow handle. If the system refuses the
+size, the handle is opened as before, with the capture library's default
+buffer, and the log says so. The kernel's drop counters of every handle are
+read every five seconds and once more in `Stop` before the handles close
+(`readCaptureStats`, under the same lock; its comment says why reading them
+while another goroutine reads packets is safe). `Losses` returns them with the
+decoders' queue drops; `reportCaptureLosses` in `standalone_capture.go` turns
+each into a summary warning and marks the run partial.
+`TestStartOpensWithTheBufferAndCountsKernelDrops` drives `Start` with the
+capture library replaced, and fails if the buffer is not passed or the
+counters are not read while the capture runs;
+`TestStopReadsTheKernelCountsBeforeClosingTheHandles` fails if `Stop` reads
+them after closing, or not at all.
+
 ### scan
 
 The operator's targets are the scope, and the code is arranged so nothing can
@@ -132,6 +149,7 @@ observations as one record.
 | The output file is complete or absent, and private | `TestFileAppearsOnlyOnCloseWithRestrictedMode` |
 | Capture stops without losing or crashing on queued packets | `TestStopDrainsTheWorkerQueueBeforeClosingDiscoveries` |
 | A capture file is decoded without drops | `TestRunFileDropsNothing` |
+| A live capture that lost packets (kernel buffer full, interface, decoders' queue) says how many and is partial | `TestStandaloneCaptureLossesMakeTheRunPartial`, `TestStartOpensWithTheBufferAndCountsKernelDrops`, `TestStopReadsTheKernelCountsBeforeClosingTheHandles` |
 
 When you add to standalone mode, add the test in the same pull request, and
 check it fails when you break the thing it guards.

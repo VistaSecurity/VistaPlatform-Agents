@@ -60,6 +60,9 @@ and the same host-observation traffic (ARP, DHCP, mDNS, NetBIOS, LLDP, CDP).
   always ends), then flushes and exits. Ctrl-C ends it early and still writes
   what was seen. Live capture needs the same privileges the managed sensor
   needs (root or the capture capabilities on Linux, Npcap on Windows).
+  Live capture can lose packets (the kernel's capture buffer full, the
+  interface, the decoders falling behind); the summary counts each, and a run
+  that lost any is partial.
 - The managed sensor's active TLS enrichment (connecting back to a server it
   saw passively) is **off**: `capture` sends no packets.
 - TLS, SSH, QUIC and WireGuard are recognised on any port by the first bytes
@@ -216,8 +219,8 @@ a `kind`'s meaning; new fields and new kinds are additive within `v1`.
   file that will not open, every host failed). A bad invocation is reported on
   standard error and writes no output at all: `error` records are for failures
   after the run started.
-- `2`: a partial result: some hosts, sections or collectors failed; the output
-  is written and says which.
+- `2`: a partial result: some hosts, sections or collectors failed, or a live
+  capture lost packets; the output is written and says which.
 
 Empty output is not proof of anything: a run that saw no TLS saw no TLS, it did
 not find the network safe. The summary says how much was looked at.
