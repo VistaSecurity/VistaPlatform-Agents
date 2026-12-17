@@ -88,6 +88,32 @@ A few capture settings worth knowing:
   sensor may treat as the tenant's own, for an air-gapped sensor with no
   platform-declared networks. IPv4 must be /8 or narrower, IPv6 /16 or narrower;
   wider entries are ignored. Same precedence as `thirdPartyTLSEnrichment`.
+- `capture.bufferSize` (`BUFFER_SIZE`): the kernel buffer, in bytes, of each
+  interface's capture. It holds the packets that arrive while the sensor is
+  busy elsewhere (a garbage collection, a loaded CPU); when it fills, the
+  kernel drops what arrives until the sensor reads again. Default and least
+  32 MiB (33554432): a smaller value, such as the 1048576 that configuration
+  files written by older sensors contain, is raised to it. Values above 256 MiB
+  are lowered to 256 MiB. On Linux the buffer is a ring of 256 KiB blocks, and
+  the kernel hands over a block at least every 10 ms however little it holds,
+  so a pause the buffer rides out is bounded by time as well as by bytes: the
+  default holds about 1.3 s of a quiet link, and, measured with a download
+  running (a few thousand packets a second), a 0.3 s pause without loss where
+  16 MiB lost packets. The capture library's own default (2 MiB) holds about
+  80 ms. It takes effect when the capture opens (restart). It
+  does not limit how much of each packet is captured: every packet is captured
+  whole, up to 262144 bytes. The buffer is kernel memory that cannot be paged
+  out, per interface: with the default, 32 MiB on Linux and Windows and up to
+  twice that on macOS, whose capture device keeps two buffers of the size
+  asked (and bounds it by the `debug.bpf_maxbufsize` sysctl), plus 4 MiB (8 MiB
+  on macOS) for the second capture that reads endpoints followed after an
+  incomplete record. If the system cannot give the size asked, the sensor
+  logs a warning and captures with the capture library's default buffer.
+  When the kernel drops packets the sensor logs a warning naming the
+  interface and the count, at most once a minute per interface and once more
+  when the capture stops, and counts them in the heartbeat's `drop_count`
+  (see [the managed protocol](../managed-protocol.md)). Drops that recur are
+  the sign to raise it.
 
 ## Running and troubleshooting
 

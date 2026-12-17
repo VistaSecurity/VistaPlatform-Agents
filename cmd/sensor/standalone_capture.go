@@ -146,9 +146,8 @@ func runCapture(env standaloneEnv, args []string) int {
 			pc.Stop()
 			drained.Wait()
 		}
-		packets, drops := pc.GetStats()
-		if drops > 0 {
-			w.Warn("%s dropped because the decoders could not keep up", plural(drops, "packet"))
+		packets, _ := pc.GetStats()
+		if reportCaptureLosses(w, pc.Losses()) {
 			partial = true
 		}
 		scope = fmt.Sprintf("interface %s for %s: %s", iface, duration, plural(packets, "packet"))
@@ -162,6 +161,23 @@ func runCapture(env standaloneEnv, args []string) int {
 	}
 	sum, err := w.Close(partial, scope)
 	return agentoutput.ExitCode(sum, err, nothingWorked)
+}
+
+// reportCaptureLosses adds a summary warning for each way a live capture lost
+// packets before a decoder saw them, and reports whether it lost any: a run
+// that lost packets is partial, since what they carried is missing from it.
+// Read after Stop, when the kernel's counts are final.
+func reportCaptureLosses(w *agentoutput.Writer, l capture.CaptureLosses) bool {
+	if l.BufferFull > 0 {
+		w.Warn("%s dropped by the kernel because the capture buffer was full (raise capture.bufferSize, environment BUFFER_SIZE)", plural(l.BufferFull, "packet"))
+	}
+	if l.Interface > 0 {
+		w.Warn("%s dropped by the network interface or its driver (of all its traffic, not only what the capture admits)", plural(l.Interface, "packet"))
+	}
+	if l.QueueFull > 0 {
+		w.Warn("%s dropped because the decoders could not keep up", plural(l.QueueFull, "packet"))
+	}
+	return l.BufferFull > 0 || l.Interface > 0 || l.QueueFull > 0
 }
 
 // standaloneCaptureConfig is the decoders' configuration for a standalone

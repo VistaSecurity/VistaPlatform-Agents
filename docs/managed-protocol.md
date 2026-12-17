@@ -101,6 +101,18 @@ enforced whatever else an answer carries.
   capability: an agent that does not know the parameter ignores it and sends
   the record without them, and a platform reads a missing `traefik` section
   as "not collected by this agent".
+- **A sensor heartbeat's `interface_stats` count what the capture lost.** The
+  sensor sends one entry, `interface_name` `aggregate`, covering every
+  interface. `packet_count` is the packets read from the capture.
+  `drop_count` is the packets the capture filter admitted that no decoder
+  saw: those the kernel dropped because the capture buffer was full (the
+  sensor fell behind for longer than `capture.bufferSize` holds), and those
+  read and then dropped because the decoders' queue was full. `drop_rate_pct`
+  is `drop_count` over the packets admitted, which is `packet_count` plus the
+  kernel's drops, as a percentage. Earlier sensor releases counted only
+  the queue's drops, so a sensor whose buffer overflowed reported
+  `drop_count` 0. Drops by the network interface itself are in neither field:
+  they cover all of the interface's traffic, and the sensor logs them.
 - **Certificate rotation** happens when the client certificate has under 30 days
   left: a fresh key, a new certificate, a new agent secret, and the old
   certificate is revoked.
