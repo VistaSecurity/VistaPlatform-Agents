@@ -47,7 +47,7 @@ func TestPartialClientHelloReadsOnlyCompleteFields(t *testing.T) {
 	if want := 4 + 2 + 32 + 1 + 2 + 4; firstWith["ciphers"] != want {
 		t.Errorf("the offer was first read at %d bytes, want %d (the end of the list)", firstWith["ciphers"], want)
 	}
-	if !(firstWith["ciphers"] < firstWith["sni"] && firstWith["sni"] < firstWith["versions"] && firstWith["versions"] < firstWith["alpn"]) {
+	if firstWith["ciphers"] >= firstWith["sni"] || firstWith["sni"] >= firstWith["versions"] || firstWith["versions"] >= firstWith["alpn"] {
 		t.Errorf("fields were not read in the order they are laid out: %v", firstWith)
 	}
 	full := readPartialClientHello(hs)
