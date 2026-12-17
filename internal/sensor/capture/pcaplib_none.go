@@ -44,6 +44,17 @@ type pcapInterface struct {
 
 const pcapBlockForever = time.Duration(-1)
 
+const pcapFollowReadTimeout = 100 * time.Millisecond
+
+// errNoCaptureTimeout stands in for the capture library's read timeout.
+var errNoCaptureTimeout = errors.New("read timeout")
+
+func pcapIsTimeout(err error) bool { return errors.Is(err, errNoCaptureTimeout) }
+
+func pcapTimeoutError() error { return errNoCaptureTimeout }
+
 func pcapOpenLive(string, int32, bool, time.Duration) (*pcapHandle, error) { return nil, ErrNotBuilt }
 func pcapOpenOffline(string) (*pcapHandle, error)                          { return nil, ErrNotBuilt }
 func pcapFindAllDevs() ([]pcapInterface, error)                            { return nil, ErrNotBuilt }
+
+func pcapSetFilter(*pcapHandle, string) error { return ErrNotBuilt }

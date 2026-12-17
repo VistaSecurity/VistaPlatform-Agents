@@ -6,7 +6,9 @@ import (
 	"crypto/x509"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"math"
 	"runtime"
@@ -14,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
@@ -37,9 +40,31 @@ type capturedPacket struct {
 
 // PacketCapture handles network packet capture
 type PacketCapture struct {
-	config            *config.Config
-	interfaces        []string
-	handles           []*pcapHandle
+	config     *config.Config
+	interfaces []string
+	handles    []*pcapHandle
+	// followHandles are the second handle of each interface: the ones that
+	// read the endpoints being followed. See startFollowing.
+	followHandles []*pcapHandle
+	// handleMu serialises closing the handles with changing their filters;
+	// handlesClosed is set once Stop has closed them.
+	handleMu      sync.Mutex
+	handlesClosed bool
+	// plan is the capture filter in parts; follower is the set of endpoints
+	// added to it while a record of theirs is incomplete (follow.go). follower
+	// is nil when no handshake is recognised by content, and when a capture
+	// file is read (a file is not filtered).
+	plan          capturePlan
+	follower      *endpointFollower
+	filterChanges int64
+	// readRetries counts the reads of a follow handle that failed with an
+	// error worth trying again. A read that only timed out is not one.
+	readRetries int64
+	// followedPackets counts the packets read through the follow handles.
+	followedPackets int64
+	// followInterval is the least time between two changes of one handle's
+	// filter, so a burst of endpoints learned together costs one change.
+	followInterval    time.Duration
 	ctx               context.Context
 	cancel            context.CancelFunc
 	wg                sync.WaitGroup // captureInterface goroutines
@@ -264,6 +289,8 @@ func newPacketCapture(cfg *config.Config, discoveryBuffer int) *PacketCapture {
 		smbFactory:         smbFactory,
 		smbAssembler:       smbAssemblerInst,
 		anyPort:            anyPort,
+		plan:               planCapture(cfg),
+		followInterval:     time.Second,
 		kerberosTCPFactory: krbTCPFactory,
 		krbTCPAssembler:    krbTCPAssembler,
 		modbusFactory:      modbusFactory,
@@ -307,6 +334,10 @@ func (pc *PacketCapture) Start() error {
 	if err != nil {
 		return err
 	}
+	// Endpoints are followed only on a live capture: a capture file is read
+	// unfiltered, so there is nothing to add to. Set before any handle is
+	// open, so no packet is decoded without it.
+	pc.enableFollowing()
 	var openErrs []string
 	for _, t := range targets {
 		if err := pc.startInterfaceCapture(t.Device); err != nil {
@@ -319,6 +350,7 @@ func (pc *PacketCapture) Start() error {
 			log.Printf("Capturing on %s (capture device %s)", t.Configured, t.Device)
 		}
 	}
+	pc.settleFollowing()
 	if failed := pc.FailedInterfaces(); len(failed) > 0 && len(pc.handles) > 0 {
 		log.Printf("WARNING: capture is DEGRADED: %d of %d configured interfaces failed to start and are not being monitored: %v",
 			len(failed), len(pc.interfaces), failed)
@@ -352,6 +384,29 @@ func (pc *PacketCapture) Start() error {
 
 	log.Printf("Packet capture started on %d interfaces with %d workers", len(pc.handles), workerCount)
 	return nil
+}
+
+// enableFollowing turns on following an endpoint whose record came out
+// incomplete (follow.go), when handshakes are recognised by content at all.
+func (pc *PacketCapture) enableFollowing() {
+	if !anyPortEnabled(pc.config) {
+		return
+	}
+	pc.follower = newEndpointFollower(pc.plan.wholeTCP)
+	pc.streamFactory.setFollower(pc.follower)
+	pc.sshStreamFactory.setFollower(pc.follower)
+}
+
+// settleFollowing turns following off again when no interface got its second
+// handle: an endpoint would be counted as followed and never be read.
+func (pc *PacketCapture) settleFollowing() {
+	if pc.follower == nil || len(pc.followHandles) > 0 {
+		return
+	}
+	log.Printf("Warning: no second capture handle could be opened; endpoints with an incomplete record are not captured whole")
+	pc.follower = nil
+	pc.streamFactory.setFollower(nil)
+	pc.sshStreamFactory.setFollower(nil)
 }
 
 // startDecoders starts what decodes packets besides the assemblers, which
@@ -527,9 +582,7 @@ func (pc *PacketCapture) stop() {
 	pc.cancel()
 
 	// Close all handles — unblocks captureInterface goroutines blocked on Packets()
-	for _, handle := range pc.handles {
-		handle.Close()
-	}
+	pc.closeHandles()
 	pc.wg.Wait()
 
 	for _, lane := range pc.lanes {
@@ -581,6 +634,13 @@ func (pc *PacketCapture) stop() {
 	close(pc.errors)
 	if pc.anyPort != nil {
 		log.Printf("Connections recognised by their handshake on ports no table lists: %s", pc.anyPort.summary())
+	}
+	if pc.follower != nil {
+		log.Printf("Endpoints captured whole after an incomplete record: %s; %d packets read from them; their filter was changed %d times",
+			pc.follower.summary(), atomic.LoadInt64(&pc.followedPackets), atomic.LoadInt64(&pc.filterChanges))
+	}
+	if n := atomic.LoadInt64(&pc.readRetries); n > 0 {
+		log.Printf("Reads of a second capture handle that failed and were tried again: %d", n)
 	}
 	log.Println("Packet capture stopped")
 }
@@ -691,6 +751,34 @@ func snapLenFromConfig(bufferSize int) int32 {
 // live handle. A filter term missing for an enabled decoder is invisible at
 // runtime: the decoder runs, reports success and never receives a frame.
 func buildBPFFilter(cfg *config.Config) string {
+	return planCapture(cfg).filter()
+}
+
+// capturePlan is the capture filter with what a running capture needs to
+// know about it: which TCP ports it already admits whole.
+type capturePlan struct {
+	// base are the port and protocol terms.
+	base []string
+	// anyPort are the terms that match the start of a handshake on any port.
+	// They read the payload, and a filter that reads past the end of a packet
+	// rejects it whatever terms follow, so everything else goes before them.
+	anyPort []string
+	// wholeTCP are the TCP ports base admits whole.
+	wholeTCP map[int]bool
+}
+
+// filter is the filter expression of the capture handle. It never changes
+// while the capture runs; endpoints being followed are read through a handle
+// of their own (follow.go).
+func (p capturePlan) filter() string {
+	parts := make([]string, 0, len(p.base)+len(p.anyPort))
+	parts = append(parts, p.base...)
+	parts = append(parts, p.anyPort...)
+	return strings.Join(parts, " or ")
+}
+
+// planCapture assembles the capture filter from the enabled features.
+func planCapture(cfg *config.Config) capturePlan {
 	// Build BPF filter for crypto-related traffic.
 	// Base set covers the most common TLS/SSH ports; operators can extend via config.
 	basePorts := []string{"443", "22", "993", "995", "465", "587", "636", "5671", "8443", "853"}
@@ -793,12 +881,20 @@ func buildBPFFilter(cfg *config.Config) string {
 	if cfg.Capture.HostObservation {
 		filterParts = append(filterParts, hostobs.BPFTerms(hostObsConfig(cfg))...)
 	}
+	plan := capturePlan{base: filterParts, wholeTCP: make(map[int]bool)}
+	for _, part := range filterParts {
+		if rest, ok := strings.CutPrefix(part, "tcp port "); ok {
+			if port, err := strconv.Atoi(rest); err == nil {
+				plan.wholeTCP[port] = true
+			}
+		}
+	}
 	// The start of a handshake on any port. Last, so the terms above read as
 	// they always have.
 	if anyPortEnabled(cfg) {
-		filterParts = append(filterParts, anyPortBPFTerms(cfg)...)
+		plan.anyPort = anyPortBPFTerms(cfg)
 	}
-	return strings.Join(filterParts, " or ")
+	return plan
 }
 
 // anyPortEnabled reports whether handshakes are recognised by content on
@@ -831,6 +927,9 @@ func (pc *PacketCapture) startInterfaceCapture(iface string) error {
 	pc.wg.Add(1)
 	go pc.captureInterface(handle, iface)
 
+	if pc.follower != nil {
+		pc.startFollowing(iface)
+	}
 	return nil
 }
 
@@ -873,6 +972,167 @@ func (pc *PacketCapture) pumpPackets(packets <-chan gopacket.Packet, iface strin
 			}
 		}
 	}
+}
+
+// startFollowing opens the interface's second handle: the one that reads the
+// endpoints being followed (follow.go), and the only one whose filter ever
+// changes. It starts with a filter that admits nothing.
+//
+// It is a handle of its own because changing a filter is not free. The capture
+// library swaps a filter by first installing one that rejects everything, and
+// on some systems throws away what the handle had buffered; done on the main
+// handle, every change would cost the whole capture a moment of blindness.
+// Here a change can cost only packets of endpoints that are being followed.
+//
+// What it reads, the main handle may read too (the packets that begin a
+// handshake): the decoders see those twice and skip the repeat, as they do a
+// retransmission.
+//
+// A failure here leaves the capture as it is without following, and says so.
+func (pc *PacketCapture) startFollowing(iface string) {
+	handle, err := pcapOpenLive(iface, snapLenFromConfig(pc.config.Capture.BufferSize), true, pcapFollowReadTimeout)
+	if err != nil {
+		log.Printf("Warning: endpoints with an incomplete record will not be captured whole on %s: a second capture handle could not be opened: %v", iface, err)
+		return
+	}
+	if err := pcapSetFilter(handle, ""); err != nil {
+		handle.Close()
+		log.Printf("Warning: endpoints with an incomplete record will not be captured whole on %s: the second capture handle took no filter: %v", iface, err)
+		return
+	}
+	pc.followHandles = append(pc.followHandles, handle)
+	pc.wg.Add(1)
+	go func() {
+		defer pc.wg.Done()
+		source := gopacket.NewPacketSource(handle, handle.LinkType())
+		pc.readFollowed(source, pc.whileOpen(func(expr string) error { return pcapSetFilter(handle, expr) }), iface)
+	}()
+}
+
+// whileOpen wraps a handle's filter setter so it does nothing once Stop has
+// closed the handles. Stop closes them from another goroutine, and a filter
+// set on a handle that is being, or has been, closed is a use of freed memory
+// in the capture library.
+func (pc *PacketCapture) whileOpen(set func(string) error) func(string) error {
+	return func(expr string) error {
+		pc.handleMu.Lock()
+		defer pc.handleMu.Unlock()
+		if pc.handlesClosed {
+			return errHandleClosed
+		}
+		return set(expr)
+	}
+}
+
+// closeHandles closes every capture handle, once no filter is being set.
+func (pc *PacketCapture) closeHandles() {
+	pc.handleMu.Lock()
+	defer pc.handleMu.Unlock()
+	pc.handlesClosed = true
+	for _, handle := range pc.handles {
+		handle.Close()
+	}
+	for _, handle := range pc.followHandles {
+		handle.Close()
+	}
+}
+
+// errHandleClosed is setFilter's answer once Stop has closed the handles.
+var errHandleClosed = errors.New("capture handle closed")
+
+// packetReader is what readFollowed reads: a capture handle behind a
+// gopacket.PacketSource.
+type packetReader interface {
+	NextPacket() (gopacket.Packet, error)
+}
+
+// followFilter is the filter of a follow handle: the endpoints followed now,
+// or "" for a filter that admits nothing.
+func followFilter(terms []string) string {
+	return strings.Join(terms, " or ")
+}
+
+// readFollowed feeds the worker pool from an interface's follow handle until
+// the context is cancelled or the handle fails, and keeps the handle's filter
+// in step with the endpoints being followed.
+//
+// It is the only goroutine that touches the handle while it is open, which is
+// what lets it change the filter: between two reads, never during one (the
+// capture library does not allow a filter to be set while another thread
+// reads the handle). A read returns after pcapFollowReadTimeout when nothing
+// arrived, so a change waits at most that long.
+//
+// A follow handle that fails ends following on its interface and nothing
+// else: the capture itself is the main handle's.
+func (pc *PacketCapture) readFollowed(source packetReader, setFilter func(string) error, iface string) {
+	var (
+		applied     uint64 // the follower generation the handle's filter has
+		lastChanged time.Time
+	)
+	for {
+		if pc.ctx.Err() != nil {
+			return
+		}
+		if now := time.Now(); now.Sub(lastChanged) >= pc.followInterval {
+			pc.follower.expire(now)
+			if pc.follower.generation() != applied {
+				applied = pc.applyFollowed(setFilter, iface)
+				lastChanged = now
+			}
+		}
+		packet, err := source.NextPacket()
+		switch {
+		case err == nil:
+			if packet == nil {
+				continue
+			}
+			atomic.AddInt64(&pc.followedPackets, 1)
+			if !pc.enqueue(packet, iface) {
+				log.Printf("Warning: Worker pool saturated, dropping packet on %s", iface)
+			}
+		case pcapIsTimeout(err):
+			// nothing arrived in pcapFollowReadTimeout: look at the filter again
+		case readHasEnded(err):
+			if pc.ctx.Err() == nil {
+				log.Printf("Warning: the second capture handle on %s failed (%v); endpoints with an incomplete record are no longer captured whole there", iface, err)
+			}
+			return
+		default:
+			// An error gopacket's own reader waits out and retries.
+			atomic.AddInt64(&pc.readRetries, 1)
+			select {
+			case <-pc.ctx.Done():
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+	}
+}
+
+// readHasEnded reports whether a read error means the handle will give no
+// more packets: the set gopacket's PacketSource stops on.
+func readHasEnded(err error) bool {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.ErrNoProgress) ||
+		errors.Is(err, io.ErrClosedPipe) || errors.Is(err, io.ErrShortBuffer) || errors.Is(err, syscall.EBADF) {
+		return true
+	}
+	return strings.Contains(err.Error(), "use of closed file")
+}
+
+// applyFollowed sets a follow handle's filter to the endpoints followed now,
+// and returns the generation it applied. A filter the kernel or the compiler
+// refuses leaves the old one in place, and the generation still counts as
+// applied so the same filter is not tried on every read.
+func (pc *PacketCapture) applyFollowed(setFilter func(string) error, iface string) uint64 {
+	gen, terms := pc.follower.terms()
+	if err := setFilter(followFilter(terms)); err != nil {
+		if !errors.Is(err, errHandleClosed) {
+			log.Printf("Warning: could not change the filter of the second capture handle on %s to follow %d endpoints (the filter in place is kept): %v", iface, len(terms), err)
+		}
+		return gen
+	}
+	atomic.AddInt64(&pc.filterChanges, 1)
+	return gen
 }
 
 // runWorker is a fixed worker goroutine that processes the packets of its lane, in order.
@@ -1162,6 +1422,9 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 					a = pc.sshAssembler
 				}
 				primeAssembler(a, networkLayer.NetworkFlow(), tcp, packet.Metadata().Timestamp)
+				if anyPortTCP.primeReverse {
+					primeAssemblerReverse(a, networkLayer.NetworkFlow(), tcp, packet.Metadata().Timestamp)
+				}
 			}
 			if protocol == "SSH" {
 				pc.sshAssembler.AssembleWithTimestamp(

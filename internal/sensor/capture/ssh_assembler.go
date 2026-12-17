@@ -72,6 +72,25 @@ type SSHStreamFactory struct {
 	// anyPort names the connections recognised as SSH by content, on ports
 	// isServerPort does not claim. nil when that is off.
 	anyPort *anyPortFlows
+	// follow asks for an endpoint to be captured whole when a record of it
+	// comes out incomplete; nil when nothing is followed. See follow.go.
+	follow *endpointFollower
+}
+
+// setFollower sets what incomplete records ask to be followed by.
+func (f *SSHStreamFactory) setFollower(follow *endpointFollower) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.follow = follow
+}
+
+// sshDedupKey is the dedup label of an SSH endpoint.
+const sshDedupKey = "SSH"
+
+// whole reports whether the record has both sides' key exchange lists and
+// the server's identification string: everything a passive capture reads.
+func (st *sshSessionState) whole() bool {
+	return st.clientKex != nil && st.serverKex != nil && st.serverBanner != ""
 }
 
 // NewSSHStreamFactory creates a new SSHStreamFactory
@@ -184,10 +203,16 @@ func sshNegotiated(client, server []string) string {
 // Must be called with f.mu held.
 func (f *SSHStreamFactory) emitDiscovery(state *sshSessionState) {
 	// Dedup check: skip if the same server endpoint was recently reported.
-	if f.cache != nil && state.serverIP != "" {
-		shouldReport, _ := f.cache.ShouldReport(state.serverIP, state.serverPort, "SSH")
-		if !shouldReport {
+	if state.serverIP != "" {
+		whole := state.whole()
+		if whole {
+			f.follow.done(state.serverIP, state.serverPort, sshDedupKey)
+		}
+		if f.cache != nil && !reportOnce(f.cache, state.serverIP, state.serverPort, sshDedupKey, whole) {
 			return
+		}
+		if !whole {
+			f.follow.want(state.serverIP, state.serverPort, sshDedupKey, time.Now())
 		}
 	}
 	metadata := map[string]interface{}{

@@ -71,7 +71,12 @@ capture:
   # its first bytes on any port, not only the ports listed above. The capture
   # filter admits the packet that begins a handshake and nothing else of that
   # connection, so the extra load is one or two packets per connection.
-  # On unless set to false.
+  # An endpoint whose record came out incomplete that way (a certificate chain
+  # or a key exchange that ran past its first packet) is then captured whole
+  # until a complete record of it is written: for at most three minutes, and
+  # at most 64 endpoints at a time. Nothing is sent: a second capture handle
+  # on the interface reads those endpoints, and the first is left as it is.
+  # On unless set to false; false turns both off.
   # anyPortHandshakes: true
 
   # recordPerServerName: report a TLS endpoint once per server name its clients
@@ -83,8 +88,10 @@ capture:
 
   # handshakePacketsOnly: stop reading the TLS and SSH ports whole; take only
   # handshake packets on every port. Far less traffic reaches the sensor. What
-  # follows the hellos in later packets is not seen: a TLS 1.2 certificate
-  # chain, and the tail of a ClientHello that spans packets.
+  # follows the hellos in later packets (a TLS 1.2 certificate chain, the tail
+  # of a ClientHello that spans packets) is read only for an endpoint being
+  # captured whole after an incomplete record; see anyPortHandshakes. With
+  # anyPortHandshakes false it is not read at all.
   # handshakePacketsOnly: false
 
   # Protocol decoders, each on unless set to false.

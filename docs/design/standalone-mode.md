@@ -67,8 +67,15 @@ and the same host-observation traffic (ARP, DHCP, mDNS, NetBIOS, LLDP, CDP).
   their known ports. `--known-ports-only` goes back to the port table alone.
   Live, `--handshake-packets-only` takes only the packets that begin a
   handshake, on every port: far less traffic is read, and what follows the
-  hellos in later packets (a TLS 1.2 certificate chain) is not seen. A capture
-  file is always read whole, so that flag is refused with `--pcap`.
+  hellos in later packets (a TLS 1.2 certificate chain) is not seen at first.
+  A capture file is always read whole, so that flag is refused with `--pcap`.
+- Live, an endpoint whose record came out incomplete is captured whole until a
+  complete record of it is written (at most three minutes, at most 64
+  endpoints at a time), as in managed mode. It is read through a second
+  capture handle on the interface, so the capture itself and its filter are
+  never changed, and nothing is sent. The complete record is written although
+  the endpoint was already reported, so an endpoint can have two records, the
+  second fuller.
 - A TLS endpoint is written once per server name its clients asked for, up to
   64 names for one endpoint, because the question a standalone run answers is
   "what is served here". The managed sensor sends one record per address and

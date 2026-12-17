@@ -75,6 +75,45 @@ func tcpSegment(t *testing.T, srcIP, dstIP string, srcPort, dstPort int, seq, ac
 	return p
 }
 
+// finSegment is a FIN with no payload.
+func finSegment(t *testing.T, srcIP, dstIP string, srcPort, dstPort int, seq, ack uint32) gopacket.Packet {
+	t.Helper()
+	eth := &layers.Ethernet{
+		SrcMAC:       net.HardwareAddr{0x02, 0, 0, 0, 0, 1},
+		DstMAC:       net.HardwareAddr{0x02, 0, 0, 0, 0, 2},
+		EthernetType: layers.EthernetTypeIPv4,
+	}
+	ip := &layers.IPv4{
+		Version: 4, IHL: 5, TTL: 64, Protocol: layers.IPProtocolTCP,
+		SrcIP: net.ParseIP(srcIP), DstIP: net.ParseIP(dstIP),
+	}
+	tcp := &layers.TCP{
+		SrcPort: layers.TCPPort(srcPort), DstPort: layers.TCPPort(dstPort),
+		Seq: seq, Ack: ack, FIN: true, ACK: true, Window: 65535,
+	}
+	if err := tcp.SetNetworkLayerForChecksum(ip); err != nil {
+		t.Fatalf("checksum setup: %v", err)
+	}
+	buf := gopacket.NewSerializeBuffer()
+	opts := gopacket.SerializeOptions{FixLengths: true, ComputeChecksums: true}
+	if err := gopacket.SerializeLayers(buf, opts, eth, ip, tcp); err != nil {
+		t.Fatalf("serialize: %v", err)
+	}
+	p := gopacket.NewPacket(buf.Bytes(), layers.LayerTypeEthernet, gopacket.Default)
+	p.Metadata().Timestamp = time.Now()
+	return p
+}
+
+// tcpLayerOf is a packet's decoded TCP layer.
+func tcpLayerOf(t *testing.T, p gopacket.Packet) *layers.TCP {
+	t.Helper()
+	tcp, ok := p.Layer(layers.LayerTypeTCP).(*layers.TCP)
+	if !ok {
+		t.Fatal("not a TCP packet")
+	}
+	return tcp
+}
+
 // tlsRecord wraps body in a TLS record header of the given content type.
 func tlsRecord(contentType byte, body []byte) []byte {
 	rec := []byte{contentType, 0x03, 0x03, byte(len(body) >> 8), byte(len(body))}

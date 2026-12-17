@@ -69,7 +69,12 @@ A few capture settings worth knowing:
   Default 60. Also set by the `DEDUP_TTL_MINUTES` environment variable, and by
   the platform, whose value applies at the next heartbeat without a restart. The
   window is shared by the passive connection cache and the TLS enricher's
-  debounce.
+  debounce. One record more can be sent in a window: a complete record (both
+  hellos and, below TLS 1.3, the certificate chain; both sides of an SSH key
+  exchange) is reported once even when an incomplete record of the same
+  endpoint already was, so that the first connection the sensor happens to see
+  (a resumed session, a handshake the filter admitted only the start of) does
+  not hide the certificate for the rest of the window.
 - `capture.thirdPartyTLSEnrichment` (`THIRD_PARTY_TLS_ENRICHMENT`): default
   false. Lets the TLS enricher connect to third-party TLS services the network
   talks to, to read their certificates. Without it the enricher connects only to

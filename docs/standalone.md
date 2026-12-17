@@ -135,9 +135,22 @@ that was cut this way is still read for what its first packet holds, usually
 the server name and the offered cipher suites, and the record says so with
 `"client_hello_truncated": true`.
 
+The sensor does not leave it there. An endpoint whose record came out
+incomplete is then captured whole for a while: the next connection to it is
+read from its first packet to its last, and a second record is written with
+what the first lacked (the certificate chain, the whole ClientHello, both
+sides of an SSH key exchange). The endpoint is let go when that record is
+written, or after three minutes without one; at most 64 endpoints are followed
+at a time. So an endpoint the run sees connect more than once usually ends with
+its certificate, and one it sees once does not. Still nothing is sent: the
+sensor opens a second capture on the interface that reads just those
+endpoints, and the first goes on as it was. With `--verbose`, the last lines
+of the log say how many endpoints were followed and how many came whole.
+
 `--handshake-packets-only` applies that to the listed TLS and SSH ports too.
 The sensor then reads a small fraction of the traffic, which suits a busy
-interface, and gives up the same later packets on every port.
+interface: a port is read whole only while one of its endpoints is being
+followed after an incomplete record.
 
 If the decoders cannot keep up with the interface, the summary says how many
 packets were dropped and the result is marked partial (exit 2).

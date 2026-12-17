@@ -64,6 +64,22 @@ the steps; `TestStopDrainsTheWorkerQueueBeforeClosingDiscoveries` fails with
 `send on closed channel` if the worker wait is removed. Keep that order when
 you add a decoder that emits from its own goroutine.
 
+An incomplete TLS or SSH record asks for its endpoint to be captured whole
+(`endpointFollower`, `follow.go`). The capture handle and its filter are never
+touched for that: a filter change costs a handle a moment in which it admits
+nothing, and on some systems what it had buffered. Each interface has a second
+handle (`startFollowing`) that starts with a filter admitting nothing, and its
+reader (`readFollowed`) sets that filter to the followed endpoints, between
+two reads, since the capture library does not allow a filter to be set while
+another thread reads the handle. Both handles admit the packets that begin a
+handshake, so the decoders get those twice and skip the repeat as they skip a
+retransmission; `TestAnEndpointIsFollowedThroughItsOwnHandle` runs the whole
+cycle with libpcap's compiled filters standing in for the two sockets, in each
+order the two copies can arrive. `follow_filter_test.go` also checks what the
+follow filter admits and that the fullest one fits the kernel's 4,096
+instructions with half spare. `Stop` closes the handles under the lock the
+filter change takes (`whileOpen`), so a filter is never set on a closed handle.
+
 ### scan
 
 The operator's targets are the scope, and the code is arranged so nothing can
