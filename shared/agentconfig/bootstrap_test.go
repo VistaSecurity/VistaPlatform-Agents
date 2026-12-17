@@ -162,3 +162,19 @@ func TestBootstrapNeverAdoptsAConsentFromTheDevice(t *testing.T) {
 		}
 	}
 }
+
+// A sensor whose own configuration file narrows or widens the capture keeps
+// that on first contact: the platform adopts it as the sensor's own setting
+// and does not put it back to the default.
+func TestBootstrapAdoptsASensorsOwnCaptureScope(t *testing.T) {
+	got := agentconfig.BootstrapValues(agentconfig.RuntimeSensor, nil, nil, agentconfig.Values{
+		agentconfig.KeyAnyPortHandshakes:    agentconfig.Bool(false),
+		agentconfig.KeyHandshakePacketsOnly: agentconfig.Bool(true),
+	})
+	if v, ok := got[agentconfig.KeyAnyPortHandshakes]; !ok || !v.Equal(agentconfig.Bool(false)) {
+		t.Errorf("any_port_handshakes = %v (present %v), want the sensor's own false", v, ok)
+	}
+	if v, ok := got[agentconfig.KeyHandshakePacketsOnly]; !ok || !v.Equal(agentconfig.Bool(true)) {
+		t.Errorf("handshake_packets_only = %v (present %v), want the sensor's own true", v, ok)
+	}
+}
