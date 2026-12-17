@@ -40,7 +40,6 @@ type tlsSessionState struct {
 	protocol   string
 	// byContent is set when the flow was named by its handshake, not its port.
 	byContent bool
-	buffer    []byte // STARTTLS streams only; a TLSStream keeps its own per-direction buffer
 	// openStreams counts the TLSStreams (one per direction) sharing this
 	// session; the session is finished when the last one completes.
 	openStreams int
@@ -185,6 +184,33 @@ func (f *TLSStreamFactory) New(netFlow, transportFlow gopacket.Flow) tcpassembly
 		state:      state,
 		fromServer: fromServer,
 	}
+}
+
+// adoptSTARTTLS returns the TLSStream for one direction of a connection that
+// began in plaintext on a STARTTLS port and has just upgraded. The session is
+// keyed and shared exactly as New's are, and is marked so the discovery says
+// how the TLS was reached. key is the flow's client -> server orientation.
+func (f *TLSStreamFactory) adoptSTARTTLS(key tlsFlowKey, fromServer bool, plainProtocol string, port int) *TLSStream {
+	f.mu.Lock()
+	state, ok := f.sessions[key]
+	if !ok {
+		state = &tlsSessionState{
+			sessionID:        uuid.New().String(),
+			serverIP:         key.net.Dst().String(),
+			serverPort:       portFromEndpoint(key.transport.Dst()),
+			clientIP:         key.net.Src().String(),
+			protocol:         protoTLS,
+			handshakeTypes:   make(map[uint8]bool),
+			lastSeen:         time.Now(),
+			starttlsDetected: true,
+			starttlsProtocol: plainProtocol,
+			starttlsPort:     port,
+		}
+		f.sessions[key] = state
+	}
+	state.openStreams++
+	f.mu.Unlock()
+	return &TLSStream{factory: f, key: key, state: state, fromServer: fromServer}
 }
 
 // FlushOldSessions flushes incomplete sessions older than maxAge, emitting partial discoveries

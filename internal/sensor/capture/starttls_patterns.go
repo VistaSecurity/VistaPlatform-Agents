@@ -108,16 +108,22 @@ var starttlsProtocols = []starttlsProtocol{
 		Name:  "LDAP",
 		Ports: []int{389},
 		Detect: func(buf []byte) (bool, int) {
-			// LDAP: Extended operation OID 1.3.6.1.4.1.1466.20037
-			// The OID is BER-encoded as 2b 06 01 04 01 8b 3a 82 f5 25 (or similar)
-			oid := []byte{0x2b, 0x06, 0x01, 0x04, 0x01, 0x8b, 0x3a, 0x65}
-			if !bytes.Contains(buf, oid) {
+			// LDAP StartTLS is an ExtendedRequest whose requestName is the OID
+			// 1.3.6.1.4.1.1466.20037. An LDAPOID travels as an OCTET STRING
+			// holding the dotted-decimal TEXT (RFC 4511 section 4.1.2), not as
+			// a BER-encoded OBJECT IDENTIFIER, so the text is what to look for.
+			at := bytes.Index(buf, ldapStartTLSOID)
+			if at < 0 {
 				return false, 0
 			}
-			return findTLSRecord(buf, 0)
+			return findTLSRecord(buf, at+len(ldapStartTLSOID))
 		},
 	},
 }
+
+// ldapStartTLSOID is the StartTLS extended operation's name as it appears on
+// the wire.
+var ldapStartTLSOID = []byte("1.3.6.1.4.1.1466.20037")
 
 // findTLSRecord searches for a TLS record header (0x16 0x03 0x0X) in buf starting at fromOffset.
 // Returns true and the offset of the TLS record if found.

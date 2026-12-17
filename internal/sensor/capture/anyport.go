@@ -149,10 +149,71 @@ type anyPortFlows struct {
 	flows map[tlsFlowKey]*anyPortFlow
 	// counts by protocol, for the run's log line
 	learned map[string]int
+	// listeners are the endpoints seen accepting a connection (see
+	// noteListener), by when they last did.
+	listeners map[listenerKey]time.Time
 }
 
+// listenerKey is one end of a TCP connection: an address and a port.
+type listenerKey struct {
+	addr gopacket.Endpoint
+	port layers.TCPPort
+}
+
+// anyPortMaxListeners bounds the listener table. An entry is an address and a
+// timestamp; the oldest are dropped first.
+const anyPortMaxListeners = 32768
+
 func newAnyPortFlows() *anyPortFlows {
-	return &anyPortFlows{flows: make(map[tlsFlowKey]*anyPortFlow), learned: make(map[string]int)}
+	return &anyPortFlows{
+		flows:     make(map[tlsFlowKey]*anyPortFlow),
+		learned:   make(map[string]int),
+		listeners: make(map[listenerKey]time.Time),
+	}
+}
+
+// noteListener records that addr:port accepted a connection: it sent a
+// SYN-ACK, which only the listening side of a TCP connection ever does. This
+// is the one observation that says which end is the server without reading a
+// port number, and it is what orients a protocol whose two sides open alike.
+func (a *anyPortFlows) noteListener(addr gopacket.Endpoint, port layers.TCPPort, at time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	k := listenerKey{addr: addr, port: port}
+	if _, ok := a.listeners[k]; !ok && len(a.listeners) >= anyPortMaxListeners {
+		// Same sampled eviction as the flow table: random map order makes a
+		// handful of candidates a fair sample.
+		for n := 0; n < anyPortMaxListeners/8; n++ {
+			var oldestKey listenerKey
+			var oldest time.Time
+			i, found := 0, false
+			for lk, seen := range a.listeners {
+				if !found || seen.Before(oldest) {
+					oldestKey, oldest, found = lk, seen, true
+				}
+				if i++; i >= 16 {
+					break
+				}
+			}
+			delete(a.listeners, oldestKey)
+		}
+	}
+	a.listeners[k] = at
+}
+
+// serverIsDst reports whether the destination of a segment is the server of
+// its connection, for a protocol whose opening bytes do not say. An endpoint
+// seen accepting connections is the server. Failing that the port decides, as
+// it does for a well-known port: the lower one is taken to be the server's.
+// Must be called with a.mu held.
+func (a *anyPortFlows) serverIsDst(netFlow gopacket.Flow, tcp *layers.TCP) bool {
+	if _, ok := a.listeners[listenerKey{addr: netFlow.Dst(), port: tcp.DstPort}]; ok {
+		return true
+	}
+	if _, ok := a.listeners[listenerKey{addr: netFlow.Src(), port: tcp.SrcPort}]; ok {
+		return false
+	}
+	return tcp.DstPort <= tcp.SrcPort
 }
 
 // anyPortVerdict is what classify decided about one segment.
@@ -202,9 +263,8 @@ func (a *anyPortFlows) classify(netFlow gopacket.Flow, tcp *layers.TCP, at time.
 		key, dir, proto = rev, 1, protoTLS
 	case isSSHBanner(payload):
 		// Both ends send an identification string and nothing in it says
-		// which is which, so the port decides, as it does for TLS on a
-		// well-known port: the lower one is taken to be the server's.
-		if sshServerIsDst(tcp) {
+		// which is which.
+		if a.serverIsDst(netFlow, tcp) {
 			key, dir = fwd, 0
 		} else {
 			key, dir = rev, 1
@@ -237,28 +297,27 @@ func (a *anyPortFlows) follow(f *anyPortFlow, dir int, payload []byte, at time.T
 	return v
 }
 
-// sshServerIsDst reports whether the destination of an SSH identification
-// string is the server, judged by port number.
-func sshServerIsDst(tcp *layers.TCP) bool {
-	return tcp.DstPort <= tcp.SrcPort
-}
-
-// tlsOrientation tells the TLS stream factory about a flow no port table
-// names: whether it was recognised as TLS, and whether this direction of it
+// orientation tells a stream factory about a flow no port table names:
+// whether it was recognised as protocol, and whether this direction of it
 // carries the server's bytes.
-func (a *anyPortFlows) tlsOrientation(netFlow, transportFlow gopacket.Flow) (known, fromServer bool) {
+func (a *anyPortFlows) orientation(netFlow, transportFlow gopacket.Flow, protocol string) (known, fromServer bool) {
 	if a == nil {
 		return false, false
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if f, ok := a.flows[tlsFlowKey{net: netFlow, transport: transportFlow}]; ok && f.protocol == protoTLS {
+	if f, ok := a.flows[tlsFlowKey{net: netFlow, transport: transportFlow}]; ok && f.protocol == protocol {
 		return true, false
 	}
-	if f, ok := a.flows[tlsFlowKey{net: netFlow.Reverse(), transport: transportFlow.Reverse()}]; ok && f.protocol == protoTLS {
+	if f, ok := a.flows[tlsFlowKey{net: netFlow.Reverse(), transport: transportFlow.Reverse()}]; ok && f.protocol == protocol {
 		return true, true
 	}
 	return false, false
+}
+
+// tlsOrientation is orientation for the TLS stream factory.
+func (a *anyPortFlows) tlsOrientation(netFlow, transportFlow gopacket.Flow) (known, fromServer bool) {
+	return a.orientation(netFlow, transportFlow, protoTLS)
 }
 
 // evictOlderThan forgets the flows whose last segment is older than cutoff, in
@@ -345,6 +404,13 @@ func anyPortBPFTerms(cfg *config.Config) []string {
 		return fmt.Sprintf("%[1]s[%[2]s:4] = 0x5353482d or (%[1]s[%[2]s:2] = 0 and %[1]s[%[2]s + 5:1] = 20)", acc, off)
 	}
 	terms := []string{
+		// A SYN-ACK: the one packet per connection that says which end
+		// listens (noteListener). These two terms come FIRST. A SYN-ACK
+		// carries no payload, and a filter that reads past the end of a
+		// packet rejects it outright, whatever terms follow: placed after the
+		// payload tests below, they would never be reached.
+		"(tcp[tcpflags] & (tcp-syn|tcp-ack) = (tcp-syn|tcp-ack))",
+		"(ip6[6:1] = 6 and ip6[53:1] & 0x12 = 0x12)",
 		"(" + tlsHello("tcp", tcp4) + ")",
 		"(" + sshStart("tcp", tcp4) + ")",
 		"(ip6[6:1] = 6 and ((" + tlsHello("ip6", tcp6) + ") or " + sshStart("ip6", tcp6) + "))",
