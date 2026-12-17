@@ -49,7 +49,7 @@ type PacketCapture struct {
 	discoveries       chan *models.CryptoDiscovery
 	errors            chan error
 	cache             *cache.ConnectionCache // Connection deduplication cache
-	workers           chan capturedPacket    // bounded worker pool input
+	lanes             []chan capturedPacket  // one bounded queue per worker; see laneFor
 	assembler         *tcpassembly.Assembler
 	streamFactory     *TLSStreamFactory
 	sshStreamFactory  *SSHStreamFactory
@@ -251,7 +251,7 @@ func newPacketCapture(cfg *config.Config, discoveryBuffer int) *PacketCapture {
 		discoveries:        discoveries,
 		errors:             make(chan error, 100),
 		cache:              connCache,
-		workers:            make(chan capturedPacket, workerCount*64),
+		lanes:              newLanes(workerCount),
 		assembler:          assembler,
 		streamFactory:      streamFactory,
 		sshStreamFactory:   sshStreamFactory,
@@ -329,7 +329,7 @@ func (pc *PacketCapture) Start() error {
 	pc.startDecoders()
 
 	workerCount := runtime.NumCPU()
-	pc.startWorkers(workerCount)
+	pc.startWorkers()
 
 	// Periodically flush stale assembler streams
 	pc.flushWg.Add(1)
@@ -427,15 +427,76 @@ func (pc *PacketCapture) flushAssemblersOlderThan(cutoff time.Time) {
 	}
 }
 
-// startWorkers starts the bounded worker pool that drains pc.workers. The
-// workers exit when Stop closes that channel, and Stop waits for them.
-func (pc *PacketCapture) startWorkers(n int) {
-	for i := 0; i < n; i++ {
+// newLanes makes the workers' queues: one each, so that a worker reads the
+// packets given to it in the order they were captured.
+func newLanes(workers int) []chan capturedPacket {
+	if workers < 1 {
+		workers = 1
+	}
+	depth := workers * 64
+	if depth < 256 {
+		depth = 256
+	}
+	lanes := make([]chan capturedPacket, workers)
+	for i := range lanes {
+		lanes[i] = make(chan capturedPacket, depth)
+	}
+	return lanes
+}
+
+// laneFor picks the worker for a packet: every packet of one connection, in
+// both directions, goes to the same one.
+//
+// The workers used to share a single queue, so two packets captured a
+// millisecond apart could be decoded in either order. A decoder that reads
+// both halves of a handshake cannot live with that: the client's FIN was
+// decoded before the server's hello it followed, and the record was written
+// without the server's answer; a server's key exchange was decoded before the
+// identification string that preceded it, and a stream that began there had no
+// place for the earlier bytes. One worker per connection keeps capture order
+// where it matters and still spreads different connections across the pool.
+//
+// gopacket's FastHash is the same for A->B and B->A, and so is the XOR of two
+// of them. A frame with no network layer (ARP, LLDP) is spread by its link
+// addresses.
+func laneFor(packet gopacket.Packet, lanes int) int {
+	if lanes <= 1 || packet == nil {
+		return 0
+	}
+	var h uint64
+	if nl := packet.NetworkLayer(); nl != nil {
+		h = nl.NetworkFlow().FastHash()
+		if tl := packet.TransportLayer(); tl != nil {
+			h ^= tl.TransportFlow().FastHash()
+		}
+	} else if ll := packet.LinkLayer(); ll != nil {
+		h = ll.LinkFlow().FastHash()
+	}
+	return int(h % uint64(lanes))
+}
+
+// enqueue hands a packet to its connection's worker. It never blocks the
+// capture loop: when that worker's queue is full the packet is dropped and
+// counted, and false is returned.
+func (pc *PacketCapture) enqueue(packet gopacket.Packet, iface string) bool {
+	select {
+	case pc.lanes[laneFor(packet, len(pc.lanes))] <- capturedPacket{pkt: packet, iface: iface}:
+		return true
+	default:
+		atomic.AddInt64(&pc.dropCount, 1)
+		return false
+	}
+}
+
+// startWorkers starts one worker per lane. The workers exit when Stop closes
+// the lanes, and Stop waits for them.
+func (pc *PacketCapture) startWorkers() {
+	for _, lane := range pc.lanes {
 		pc.workerWg.Add(1)
-		go func() {
+		go func(lane <-chan capturedPacket) {
 			defer pc.workerWg.Done()
-			pc.runWorker()
-		}()
+			pc.runWorker(lane)
+		}(lane)
 	}
 }
 
@@ -468,7 +529,9 @@ func (pc *PacketCapture) stop() {
 	}
 	pc.wg.Wait()
 
-	close(pc.workers)
+	for _, lane := range pc.lanes {
+		close(lane)
+	}
 	pc.workerWg.Wait()
 	pc.flushWg.Wait()
 
@@ -802,22 +865,18 @@ func (pc *PacketCapture) pumpPackets(packets <-chan gopacket.Packet, iface strin
 				continue
 			}
 			atomic.AddInt64(&pc.packetCount, 1)
-			// Non-blocking send — drop if worker pool is saturated
-			select {
-			case pc.workers <- capturedPacket{pkt: packet, iface: iface}:
-			default:
-				atomic.AddInt64(&pc.dropCount, 1)
+			if !pc.enqueue(packet, iface) {
 				log.Printf("Warning: Worker pool saturated, dropping packet on %s", iface)
 			}
 		}
 	}
 }
 
-// runWorker is a fixed worker goroutine that processes packets from the bounded pool.
-// Workers exit when Stop closes the workers channel, after every captureInterface
+// runWorker is a fixed worker goroutine that processes the packets of its lane, in order.
+// Workers exit when Stop closes the lanes, after every captureInterface
 // goroutine has finished; Stop waits for them before closing pc.discoveries.
-func (pc *PacketCapture) runWorker() {
-	for cp := range pc.workers {
+func (pc *PacketCapture) runWorker(lane <-chan capturedPacket) {
+	for cp := range lane {
 		pc.analyzePacket(cp.pkt, cp.iface)
 	}
 }

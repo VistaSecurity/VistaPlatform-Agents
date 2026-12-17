@@ -98,9 +98,15 @@ func (f *STARTTLSStreamFactory) New(netFlow, transportFlow gopacket.Flow) tcpass
 	sess.lastSeen = time.Now()
 	sess.streams[dir] = s
 	sess.open++
+	upgraded := sess.upgraded
 	f.mu.Unlock()
 
 	s.sess = sess
+	if upgraded {
+		// The other direction showed the upgrade before this one's first
+		// segment was processed.
+		s.join()
+	}
 	return s
 }
 
@@ -127,15 +133,21 @@ type STARTTLSStream struct {
 	fromServer bool
 	proto      *starttlsProtocol
 	serverPort int
-	buf        []byte     // plaintext buffer before upgrade
-	tls        *TLSStream // set once this direction has upgraded
+	buf        []byte // plaintext buffer before upgrade
+	// tls is this direction's place in the TLS session. It is taken as soon as
+	// EITHER direction shows the upgrade, so the session stays open until both
+	// have ended; feeding says this direction has reached its own hello and
+	// passes its bytes on.
+	tls     *TLSStream
+	feeding bool
+	done    bool
 }
 
 // Reassembled is called by tcpassembly with reassembled bytes.
 func (s *STARTTLSStream) Reassembled(reassembly []tcpassembly.Reassembly) {
 	for _, r := range reassembly {
 		s.sess.lastSeen = time.Now()
-		if s.tls != nil {
+		if s.feeding {
 			s.tls.Reassembled([]tcpassembly.Reassembly{r})
 			continue
 		}
@@ -158,7 +170,7 @@ func (s *STARTTLSStream) Reassembled(reassembly []tcpassembly.Reassembly) {
 // its ServerHello. So once either direction has upgraded, the other's TLS
 // starts at the first hello in its bytes, whatever preceded it.
 func (s *STARTTLSStream) tryUpgrade() {
-	if s.tls != nil || len(s.buf) == 0 {
+	if s.feeding || len(s.buf) == 0 {
 		return
 	}
 	offset := -1
@@ -175,24 +187,38 @@ func (s *STARTTLSStream) tryUpgrade() {
 	if offset < 0 {
 		return
 	}
+	s.join()
+	s.feeding = true
+	rest := s.buf[offset:]
+	s.buf = nil
+	s.tls.Reassembled([]tcpassembly.Reassembly{{Bytes: rest}})
+
+	// The other direction joins the TLS session now, before it has reached its
+	// own hello. Packets of the two directions are not processed in wire
+	// order: this direction can end (the client's FIN) before the server's
+	// hello has been read, and a session that only the client had joined would
+	// be written then, without the server's answer. The peer may also already
+	// hold its hello.
+	dir := 0
+	if s.fromServer {
+		dir = 1
+	}
+	if peer := s.sess.streams[1-dir]; peer != nil && !peer.done {
+		peer.join()
+		peer.tryUpgrade()
+	}
+}
+
+// join takes this direction's place in the connection's TLS session.
+func (s *STARTTLSStream) join() {
+	if s.tls != nil {
+		return
+	}
 	protoName := "unknown"
 	if s.proto != nil {
 		protoName = s.proto.Name
 	}
 	s.tls = s.factory.tls.adoptSTARTTLS(s.key, s.fromServer, protoName, s.serverPort)
-	rest := s.buf[offset:]
-	s.buf = nil
-	s.tls.Reassembled([]tcpassembly.Reassembly{{Bytes: rest}})
-
-	// The other direction may already hold its hello: packets of the two
-	// directions are not guaranteed to be processed in wire order.
-	dir := 0
-	if s.fromServer {
-		dir = 1
-	}
-	if peer := s.sess.streams[1-dir]; peer != nil {
-		peer.tryUpgrade()
-	}
 }
 
 // findTLSHello returns the offset of the first TLS record in buf that carries
@@ -210,6 +236,7 @@ func findTLSHello(buf []byte) int {
 // ReassemblyComplete is called when one direction of the TCP stream ends.
 func (s *STARTTLSStream) ReassemblyComplete() {
 	atomic.AddInt64(&s.factory.activeCount, -1)
+	s.done = true
 	if s.tls != nil {
 		// Emits the session when its last direction completes.
 		s.tls.ReassemblyComplete()

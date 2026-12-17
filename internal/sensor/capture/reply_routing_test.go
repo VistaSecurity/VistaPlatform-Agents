@@ -441,6 +441,116 @@ func TestSTARTTLSServerDirectionFollowsTheClientsRequest(t *testing.T) {
 }
 
 // A connection on a STARTTLS port that never upgrades reports nothing.
+// The record of an upgraded connection waits for the server's hello even when
+// the client's direction ends first. Seen live: the client's FIN and the
+// server's hello reached two workers together and the FIN won, so the record
+// was written with the client's half only.
+func TestSTARTTLSRecordWaitsForTheServerWhenTheClientEndsFirst(t *testing.T) {
+	pc, got := starttlsExchange(t, 110,
+		starttlsStep{true, []byte("+OK ready\r\n")},
+		starttlsStep{false, []byte("STLS\r\n")},
+		starttlsStep{true, []byte("+OK Begin TLS negotiation\r\n")},
+		starttlsStep{false, clientHelloRecord()},
+	)
+	if len(got) != 0 {
+		t.Fatalf("got %d discoveries before the server answered, want 0", len(got))
+	}
+	var client *STARTTLSStream
+	pc.starttlsFactory.mu.Lock()
+	for _, sess := range pc.starttlsFactory.sessions {
+		client = sess.streams[0]
+	}
+	pc.starttlsFactory.mu.Unlock()
+	if client == nil {
+		t.Fatal("no client stream to end")
+	}
+	pc.assemblerMu.Lock()
+	client.ReassemblyComplete() // what tcpassembly calls on the client's FIN
+	pc.assemblerMu.Unlock()
+	if early := drainDiscoveries(pc); len(early) != 0 {
+		t.Fatalf("the client's end wrote %d records while the server's direction was still open", len(early))
+	}
+
+	const sSeq = uint32(9001) + uint32(len("+OK ready\r\n")+len("+OK Begin TLS negotiation\r\n"))
+	pc.analyzePacket(tcpSegment(t, bidiServerIP, bidiClientIP, 110, bidiClientPort, sSeq, 0, false, tls13ServerFlight()), "eth0")
+	got = drainDiscoveries(pc)
+	if len(got) != 1 {
+		t.Fatalf("got %d discoveries after the server's hello, want 1", len(got))
+	}
+	if got[0].Version != "TLS 1.3" || !handshakeTypesOf(got[0])["ServerHello"] {
+		t.Errorf("version=%q handshake_types=%v, want TLS 1.3 with the ServerHello", got[0].Version, got[0].RawMetadata["handshake_types"])
+	}
+}
+
+// A direction that has already ended holds nothing open: when the server's
+// side closed before the client's hello was read, the record is written when
+// the client's side ends, not minutes later at the idle flush.
+func TestSTARTTLSRecordDoesNotWaitForADirectionThatEnded(t *testing.T) {
+	pc, _ := starttlsExchange(t, 110,
+		starttlsStep{true, []byte("+OK ready\r\n")},
+		starttlsStep{false, []byte("STLS\r\n")},
+		starttlsStep{true, []byte("+OK Begin TLS negotiation\r\n")},
+	)
+	var client, server *STARTTLSStream
+	pc.starttlsFactory.mu.Lock()
+	for _, sess := range pc.starttlsFactory.sessions {
+		client, server = sess.streams[0], sess.streams[1]
+	}
+	pc.starttlsFactory.mu.Unlock()
+	if client == nil || server == nil {
+		t.Fatal("the connection's two directions were not both opened")
+	}
+	pc.assemblerMu.Lock()
+	server.ReassemblyComplete()
+	pc.assemblerMu.Unlock()
+
+	const cSeq = uint32(1001) + uint32(len("STLS\r\n"))
+	pc.analyzePacket(tcpSegment(t, bidiClientIP, bidiServerIP, bidiClientPort, 110, cSeq, 0, false, clientHelloRecord()), "eth0")
+	pc.assemblerMu.Lock()
+	client.ReassemblyComplete()
+	pc.assemblerMu.Unlock()
+	if got := drainDiscoveries(pc); len(got) != 1 {
+		t.Fatalf("got %d discoveries when the last direction ended, want 1", len(got))
+	}
+}
+
+// The same when the server's direction is first heard of AFTER the client has
+// shown the upgrade: it takes its place in the TLS session on arrival.
+func TestSTARTTLSDirectionOpenedAfterTheUpgradeIsWaitedFor(t *testing.T) {
+	cfg := plainConfig()
+	cfg.Capture.EnableSTARTTLS = true
+	pc := NewPacketCapture(cfg)
+	t.Cleanup(pc.cancel)
+	sslRequest := []byte{0, 0, 0, 8, 0x04, 0xD2, 0x16, 0x2F}
+	pc.analyzePacket(tcpSegment(t, bidiClientIP, bidiServerIP, bidiClientPort, 5432, 1000, 0, true, nil), "eth0")
+	pc.analyzePacket(tcpSegment(t, bidiClientIP, bidiServerIP, bidiClientPort, 5432, 1001, 0, false, sslRequest), "eth0")
+	pc.analyzePacket(tcpSegment(t, bidiClientIP, bidiServerIP, bidiClientPort, 5432, 1009, 0, false, clientHelloRecord()), "eth0")
+	// Only now is anything of the server's processed.
+	pc.analyzePacket(tcpSegment(t, bidiServerIP, bidiClientIP, 5432, bidiClientPort, 9000, 1001, true, nil), "eth0")
+
+	var client *STARTTLSStream
+	pc.starttlsFactory.mu.Lock()
+	for _, sess := range pc.starttlsFactory.sessions {
+		client = sess.streams[0]
+	}
+	pc.starttlsFactory.mu.Unlock()
+	if client == nil {
+		t.Fatal("no client stream to end")
+	}
+	pc.assemblerMu.Lock()
+	client.ReassemblyComplete()
+	pc.assemblerMu.Unlock()
+	if early := drainDiscoveries(pc); len(early) != 0 {
+		t.Fatalf("the client's end wrote %d records while the server's direction was open", len(early))
+	}
+
+	pc.analyzePacket(tcpSegment(t, bidiServerIP, bidiClientIP, 5432, bidiClientPort, 9001, 0, false, append([]byte("S"), tls13ServerFlight()...)), "eth0")
+	got := drainDiscoveries(pc)
+	if len(got) != 1 || got[0].Version != "TLS 1.3" {
+		t.Fatalf("got %d discoveries (want 1, TLS 1.3): %+v", len(got), got)
+	}
+}
+
 func TestSTARTTLSPortWithoutAnUpgradeReportsNothing(t *testing.T) {
 	pc, got := starttlsExchange(t, 25,
 		starttlsStep{true, []byte("220 mail.example.com ESMTP\r\n")},
