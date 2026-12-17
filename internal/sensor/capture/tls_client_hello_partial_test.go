@@ -2,6 +2,7 @@ package capture
 
 import (
 	"testing"
+	"time"
 )
 
 // Every prefix of a ClientHello is read without a panic, a field is reported
@@ -171,5 +172,19 @@ func TestClientHelloCutShortUnderTLS12KeepsTheNameAndTheCertificate(t *testing.T
 	}
 	if d.RawMetadata["certificates"] == nil {
 		t.Error("the server's certificate is missing from the record")
+	}
+}
+
+// A live capture of handshake packets only never sees the connection close:
+// the session ends by growing old. A cut hello that nothing answered is
+// written then, as a whole one is.
+func TestClientHelloCutShortAloneIsReportedWhenTheSessionAges(t *testing.T) {
+	hello := clientHelloOf("aged.example.com", 1800)
+	pc := namesCapture(t, false)
+	tlsConnection(t, pc, bidiServerIP, 45005, 443, [][]byte{hello[:1400]}, nil)
+	pc.streamFactory.FlushOldSessions(-time.Second) // every session is older than a second from now
+	got := drainDiscoveries(pc)
+	if len(got) != 1 || got[0].RawMetadata["sni"] != "aged.example.com" || got[0].RawMetadata["client_hello_truncated"] != true {
+		t.Fatalf("got %d records %v, want the cut hello's name", len(got), namesOf(got))
 	}
 }
