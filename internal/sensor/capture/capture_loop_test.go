@@ -1,6 +1,7 @@
 package capture
 
 import (
+	"io"
 	"net"
 	"strings"
 	"testing"
@@ -106,5 +107,62 @@ func TestKerberosTCPFactory_FlushOldSessions(t *testing.T) {
 	f.FlushOldSessions(time.Minute)
 	if len(f.sessions) != 0 {
 		t.Fatal("stale Kerberos TCP session was not flushed")
+	}
+}
+
+// fakeReader is a follow handle for readFollowed: it gives the packets and
+// errors it was loaded with, then io.EOF.
+type fakeReader struct {
+	steps []fakeRead
+	next  int
+	// onRead runs before each read, with the index of the read.
+	onRead func(i int)
+}
+
+type fakeRead struct {
+	pkt gopacket.Packet
+	err error
+}
+
+func (r *fakeReader) NextPacket() (gopacket.Packet, error) {
+	if r.onRead != nil {
+		r.onRead(r.next)
+	}
+	if r.next >= len(r.steps) {
+		return nil, io.EOF
+	}
+	st := r.steps[r.next]
+	r.next++
+	return st.pkt, st.err
+}
+
+func noFilter(string) error { return nil }
+
+// errReadTimeout is what a read of a follow handle returns when its timeout
+// passes with no packet.
+var errReadTimeout = pcapTimeoutError()
+
+// A follow handle that fails ends following on its interface and nothing
+// more: the capture is the main handle's, so the interface is not reported
+// as failed and the owner is sent no error.
+func TestReadFollowed_AFailedFollowHandleIsNotACaptureFailure(t *testing.T) {
+	pc := NewPacketCapture(anyPortConfig(nil))
+	defer pc.cancel()
+	pc.enableFollowing()
+
+	done := make(chan struct{})
+	go func() { pc.readFollowed(&fakeReader{}, noFilter, "eth9"); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("readFollowed did not return after its handle failed (busy-spin)")
+	}
+	select {
+	case err := <-pc.GetErrors():
+		t.Fatalf("a failed follow handle was reported as a capture error: %v", err)
+	default:
+	}
+	if failed := pc.FailedInterfaces(); len(failed) != 0 {
+		t.Fatalf("a failed follow handle marked the interface failed: %v", failed)
 	}
 }
