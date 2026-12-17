@@ -274,6 +274,17 @@ type CaptureConfig struct {
 	EnableQUICDecrypt bool `json:"enable_quic_decrypt"`
 	// EnableWireGuard enables WireGuard VPN detection on UDP port 51820. Default: true.
 	EnableWireGuard bool `json:"enable_wireguard"`
+	// AnyPortHandshakes recognises TLS, SSH, QUIC and WireGuard handshakes by
+	// their first bytes on any port, not only the ports the sensor knows. The
+	// capture filter admits the packet that begins a handshake and nothing
+	// else of that connection. Default: true.
+	AnyPortHandshakes bool `json:"any_port_handshakes"`
+	// HandshakePacketsOnly stops admitting the TLS and SSH ports whole: of
+	// those ports, too, only handshake packets reach the sensor. Far less
+	// traffic is copied, at the cost of what follows the hellos in later
+	// packets (a TLS 1.2 certificate chain, the tail of a ClientHello that
+	// spans packets). Implies AnyPortHandshakes. Default: false.
+	HandshakePacketsOnly bool `json:"handshake_packets_only"`
 	// EnableSMB enables SMB signing/encryption detection on TCP port 445. Default: true.
 	EnableSMB bool `json:"enable_smb"`
 	// EnableOpenVPN enables OpenVPN detection on UDP port 1194. Default: true.
@@ -425,6 +436,8 @@ type ConfigFile struct {
 		EnableSTARTTLS               *bool    `yaml:"enableSTARTTLS"`
 		EnableQUICDecrypt            *bool    `yaml:"enableQUICDecrypt"`
 		EnableWireGuard              *bool    `yaml:"enableWireGuard"`
+		AnyPortHandshakes            *bool    `yaml:"anyPortHandshakes"`
+		HandshakePacketsOnly         bool     `yaml:"handshakePacketsOnly"`
 		EnableSMB                    *bool    `yaml:"enableSMB"`
 		EnableOpenVPN                *bool    `yaml:"enableOpenVPN"`
 		EnableKerberos               *bool    `yaml:"enableKerberos"`
@@ -518,6 +531,8 @@ func LoadFromFile(filePath string) (*Config, error) {
 			EnableSTARTTLS:               cfgFile.Capture.EnableSTARTTLS == nil || *cfgFile.Capture.EnableSTARTTLS,
 			EnableQUICDecrypt:            cfgFile.Capture.EnableQUICDecrypt == nil || *cfgFile.Capture.EnableQUICDecrypt,
 			EnableWireGuard:              cfgFile.Capture.EnableWireGuard == nil || *cfgFile.Capture.EnableWireGuard,
+			AnyPortHandshakes:            cfgFile.Capture.AnyPortHandshakes == nil || *cfgFile.Capture.AnyPortHandshakes,
+			HandshakePacketsOnly:         cfgFile.Capture.HandshakePacketsOnly,
 			EnableSMB:                    cfgFile.Capture.EnableSMB == nil || *cfgFile.Capture.EnableSMB,
 			EnableOpenVPN:                cfgFile.Capture.EnableOpenVPN == nil || *cfgFile.Capture.EnableOpenVPN,
 			EnableKerberos:               cfgFile.Capture.EnableKerberos == nil || *cfgFile.Capture.EnableKerberos,
@@ -667,6 +682,12 @@ func mergeEnvVars(cfg *Config) {
 	}
 	if v := os.Getenv("ENABLE_WIREGUARD"); v != "" {
 		cfg.Capture.EnableWireGuard = getBoolEnv("ENABLE_WIREGUARD", true)
+	}
+	if v := os.Getenv("ANY_PORT_HANDSHAKES"); v != "" {
+		cfg.Capture.AnyPortHandshakes = getBoolEnv("ANY_PORT_HANDSHAKES", true)
+	}
+	if v := os.Getenv("HANDSHAKE_PACKETS_ONLY"); v != "" {
+		cfg.Capture.HandshakePacketsOnly = getBoolEnv("HANDSHAKE_PACKETS_ONLY", false)
 	}
 	if v := os.Getenv("ENABLE_SMB"); v != "" {
 		cfg.Capture.EnableSMB = getBoolEnv("ENABLE_SMB", true)
@@ -894,6 +915,8 @@ func Load() *Config {
 			EnableSTARTTLS:               getBoolEnv("ENABLE_STARTTLS", true),
 			EnableQUICDecrypt:            getBoolEnv("ENABLE_QUIC_DECRYPT", true),
 			EnableWireGuard:              getBoolEnv("ENABLE_WIREGUARD", true),
+			AnyPortHandshakes:            getBoolEnv("ANY_PORT_HANDSHAKES", true),
+			HandshakePacketsOnly:         getBoolEnv("HANDSHAKE_PACKETS_ONLY", false),
 			EnableSMB:                    getBoolEnv("ENABLE_SMB", true),
 			EnableOpenVPN:                getBoolEnv("ENABLE_OPENVPN", true),
 			EnableKerberos:               getBoolEnv("ENABLE_KERBEROS", true),

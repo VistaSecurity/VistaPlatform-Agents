@@ -58,6 +58,13 @@ const (
 	// sensor decodes TLS (#2170 WP5). A port list — see ports.go for why it
 	// travels as a canonical string.
 	KeyExtraTLSPorts Key = "extra_tls_ports"
+	// KeyAnyPortHandshakes has the sensor recognise a TLS, SSH, QUIC or
+	// WireGuard handshake by its first bytes on any port, not only the ports
+	// its tables list.
+	KeyAnyPortHandshakes Key = "any_port_handshakes"
+	// KeyHandshakePacketsOnly has the sensor capture only the packets that
+	// begin a handshake, on every port, and none of the traffic that follows.
+	KeyHandshakePacketsOnly Key = "handshake_packets_only"
 
 	// Both.
 	KeyLogLevel Key = "log_level"
@@ -333,6 +340,42 @@ var Registry = func() map[Key]Field {
 			OlderDevicesRunDefault: true,
 			Description: "Ports where your organisation runs TLS on a non-standard port. Sensors will decode TLS handshakes seen on them. " +
 				"Built-in ports such as 443 and 8443 are always watched. Each added port slightly increases capture load.",
+		},
+		{
+			// ApplyOnRestart for the reason the additional ports are: the
+			// handshake patterns are terms in the capture filter, fixed when
+			// the interface handle opens.
+			//
+			// On by default (owner decision, 2026-12-16), and that is also the
+			// sensor's own default. OlderDevicesRunDefault stays false: a
+			// sensor older than the setting recognises nothing off its port
+			// tables, which is NOT this default, so the console says it needs
+			// an upgrade instead of showing the setting as in force.
+			Key: KeyAnyPortHandshakes, Runtimes: []Runtime{RuntimeSensor},
+			Kind: KindBool, Apply: ApplyOnRestart, Default: Bool(true),
+			Label: "Recognise handshakes on any port",
+			Description: "Recognise a TLS, SSH, QUIC or WireGuard handshake by its first bytes on any port, not only the well-known ones: " +
+				"a Kubernetes API server on 6443, SSH on 2222. From a port that is not listed the sensor reads only the packet that begins a handshake, " +
+				"so the added capture load is small. Off, the sensor decodes its built-in and additional ports only.",
+		},
+		{
+			// ApplyOnRestart: it replaces the capture filter. A sensor older
+			// than the setting reads its listed ports whole, which is exactly
+			// the off default.
+			//
+			// No Confirm, although turning it on gives something up: a
+			// confirmed setting is never adopted from a device's own report
+			// (bootstrap.go), so a sensor an operator tuned for a busy
+			// interface in its configuration file would be switched back on
+			// its first heartbeat. What is given up is in the description.
+			Key: KeyHandshakePacketsOnly, Runtimes: []Runtime{RuntimeSensor},
+			Kind: KindBool, Apply: ApplyOnRestart, Default: Bool(false),
+			Label:                  "Capture handshake packets only",
+			OlderDevicesRunDefault: true,
+			Description: "For a busy interface. The sensor takes only the packets that begin a handshake, on every port, and reads a small fraction of the traffic. " +
+				"Handshakes are then recognised on any port whatever the setting above says. " +
+				"It still reports the server name, the negotiated version and the cipher suite. What follows the first packets of a handshake is no longer seen passively: " +
+				"most TLS 1.2 certificate chains, which active probing then has to fetch, and the end of a handshake message too large for one packet.",
 		},
 		{
 			Key: KeyLogLevel, Runtimes: []Runtime{RuntimeSensor, RuntimeAgent},
