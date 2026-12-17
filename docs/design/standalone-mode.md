@@ -62,9 +62,13 @@ and the same host-observation traffic (ARP, DHCP, mDNS, NetBIOS, LLDP, CDP).
   needs (root or the capture capabilities on Linux, Npcap on Windows).
 - The managed sensor's active TLS enrichment (connecting back to a server it
   saw passively) is **off**: `capture` sends no packets.
-- TLS is decoded on the sensor's known TLS and STARTTLS ports, as in managed
-  mode; a TLS service on another port is not recognised passively (`scan`
-  finds it).
+- TLS, SSH, QUIC and WireGuard are recognised on any port by the first bytes
+  of the handshake, as in managed mode; the other protocols are decoded on
+  their known ports. `--known-ports-only` goes back to the port table alone.
+  Live, `--handshake-packets-only` takes only the packets that begin a
+  handshake, on every port: far less traffic is read, and what follows the
+  hellos in later packets (a TLS 1.2 certificate chain) is not seen. A capture
+  file is always read whole, so that flag is refused with `--pcap`.
 
 ### `crypto-sensor scan`
 
