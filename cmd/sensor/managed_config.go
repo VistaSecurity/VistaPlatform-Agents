@@ -189,6 +189,21 @@ func (s *Sensor) registerManagedSettings(a *desiredstate.Applier) {
 		return nil
 	}))
 
+	// One TLS record per server name. The name budgets are set up when the
+	// capture is built, so this too waits for the capture to reopen.
+	a.Handle(agentconfig.KeyRecordPerServerName, desiredstate.BoolSetter(func(on bool) error {
+		if on != s.config.Capture.RecordPerServerName {
+			if err := s.persistCaptureSetting("recordPerServerName", on); err != nil {
+				return err
+			}
+		}
+		s.config.Capture.RecordPerServerName = on
+		if on != running.RecordPerServerName {
+			return desiredstate.ErrNeedsRestart
+		}
+		return nil
+	}))
+
 	a.Handle(agentconfig.KeyDedupTTLMinutes, func(v agentconfig.Value) error {
 		if v.I == nil {
 			return fmt.Errorf("expected a whole number of minutes, got %q", v.String())
@@ -253,6 +268,7 @@ func sensorLocalValues(cfg *config.Config) agentconfig.Values {
 		// adopts the default and turns it back on.
 		agentconfig.KeyAnyPortHandshakes:    agentconfig.Bool(cfg.Capture.AnyPortHandshakes),
 		agentconfig.KeyHandshakePacketsOnly: agentconfig.Bool(cfg.Capture.HandshakePacketsOnly),
+		agentconfig.KeyRecordPerServerName:  agentconfig.Bool(cfg.Capture.RecordPerServerName),
 		// Always, like the bools: "no additional ports" is a value, and the
 		// list is what the capture actually admits — invalid entries in the
 		// file are ignored by the capture, so they are left out here too.

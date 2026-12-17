@@ -77,7 +77,8 @@ capture:
   # recordPerServerName: report a TLS endpoint once per server name its clients
   # ask for, not once per address and port, so every site behind a shared
   # address is recorded (up to 64 names per endpoint in a dedup period). Off
-  # unless set to true: the platform stores one record per endpoint.
+  # unless set to true, here or by the platform: a platform that stores one
+  # record per endpoint does not offer the setting.
   # recordPerServerName: false
 
   # handshakePacketsOnly: stop reading the TLS and SSH ports whole; take only

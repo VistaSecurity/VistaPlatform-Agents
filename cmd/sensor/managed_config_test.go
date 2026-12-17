@@ -128,6 +128,7 @@ func TestEachSettingWritesItsOwnField(t *testing.T) {
 		agentconfig.KeyExtraTLSPorts:           agentconfig.Text("9443,10443"),
 		agentconfig.KeyAnyPortHandshakes:       agentconfig.Bool(false),
 		agentconfig.KeyHandshakePacketsOnly:    agentconfig.Bool(true),
+		agentconfig.KeyRecordPerServerName:     agentconfig.Bool(true),
 	})
 
 	c := s.config.Capture
@@ -147,6 +148,7 @@ func TestEachSettingWritesItsOwnField(t *testing.T) {
 		{"extra_tls_ports", agentconfig.FormatPortList(c.ExtraPortsToMonitor), "9443,10443"},
 		{"any_port_handshakes", c.AnyPortHandshakes, false},
 		{"handshake_packets_only", c.HandshakePacketsOnly, true},
+		{"record_per_server_name", c.RecordPerServerName, true},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s wrote %v, want %v — check the setter is writing its own field", tc.name, tc.got, tc.want)
@@ -432,6 +434,7 @@ func TestCaptureScopeSettingsConvergeAcrossARestart(t *testing.T) {
 	}{
 		{agentconfig.KeyAnyPortHandshakes, false, "anyPortHandshakes", func(c config.CaptureConfig) bool { return c.AnyPortHandshakes }},
 		{agentconfig.KeyHandshakePacketsOnly, true, "handshakePacketsOnly", func(c config.CaptureConfig) bool { return c.HandshakePacketsOnly }},
+		{agentconfig.KeyRecordPerServerName, true, "recordPerServerName", func(c config.CaptureConfig) bool { return c.RecordPerServerName }},
 	} {
 		t.Run(string(tc.key), func(t *testing.T) {
 			s := testSensor(t)
@@ -504,6 +507,7 @@ func TestCaptureScopeDefaultsMatchTheBinary(t *testing.T) {
 	}{
 		{agentconfig.KeyAnyPortHandshakes, cfg.Capture.AnyPortHandshakes, false},
 		{agentconfig.KeyHandshakePacketsOnly, cfg.Capture.HandshakePacketsOnly, true},
+		{agentconfig.KeyRecordPerServerName, cfg.Capture.RecordPerServerName, true},
 	} {
 		f, ok := agentconfig.Registry[tc.key]
 		if !ok {
