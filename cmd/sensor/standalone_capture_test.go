@@ -27,8 +27,10 @@ import (
 	"github.com/gopacket/gopacket/layers"
 	"github.com/gopacket/gopacket/pcapgo"
 
+	"github.com/vistasecurity/vistaplatform-agents/internal/sensor/capture"
 	"github.com/vistasecurity/vistaplatform-agents/internal/sensor/models"
 	"github.com/vistasecurity/vistaplatform-agents/internal/testsupport/outputschema"
+	"github.com/vistasecurity/vistaplatform-agents/shared/agentoutput"
 )
 
 // testServerCert is a self-signed ECDSA certificate for svc.example.test.
@@ -534,5 +536,51 @@ func TestStandaloneCaptureMissingInterface(t *testing.T) {
 	}
 	if !sawError {
 		t.Fatalf("no error record naming the interface:\n%s", stdout)
+	}
+}
+
+// A live capture that lost packets is a partial run, whichever way it lost
+// them, and the summary says how many and where: the kernel with its buffer
+// full, the interface, or the decoders' queue. A run that lost nothing is
+// complete.
+func TestStandaloneCaptureLossesMakeTheRunPartial(t *testing.T) {
+	cases := []struct {
+		name   string
+		losses capture.CaptureLosses
+		want   string
+	}{
+		{"kernel buffer full", capture.CaptureLosses{BufferFull: 92}, "92 packets dropped by the kernel because the capture buffer was full (raise capture.bufferSize"},
+		{"interface", capture.CaptureLosses{Interface: 1}, "1 packet dropped by the network interface or its driver"},
+		{"decoders' queue", capture.CaptureLosses{QueueFull: 3}, "3 packets dropped because the decoders could not keep up"},
+		{"nothing lost", capture.CaptureLosses{}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout bytes.Buffer
+			w, err := agentoutput.Open(agentoutput.Options{Format: agentoutput.FormatJSONL, Agent: "crypto-sensor", AgentVersion: "test", Quiet: true, Stdout: &stdout, Stderr: &bytes.Buffer{}},
+				agentoutput.Run{Command: "capture", Targets: []string{"eth0"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			partial := reportCaptureLosses(w, tc.losses)
+			sum, err := w.Close(partial, "interface eth0 for 1m0s: 100 packets")
+			if err != nil {
+				t.Fatal(err)
+			}
+			records(t, stdout.Bytes()) // valid against the output schema
+			lost := tc.want != ""
+			if sum.Partial != lost || (agentoutput.ExitCode(sum, nil, false) == 2) != lost {
+				t.Fatalf("partial %v, exit %d; want partial %v", sum.Partial, agentoutput.ExitCode(sum, nil, false), lost)
+			}
+			if !lost {
+				if len(sum.Warnings) != 0 {
+					t.Fatalf("warnings %q for a run that lost nothing", sum.Warnings)
+				}
+				return
+			}
+			if len(sum.Warnings) != 1 || !strings.HasPrefix(sum.Warnings[0], tc.want) {
+				t.Fatalf("warnings %q, want one starting %q", sum.Warnings, tc.want)
+			}
+		})
 	}
 }

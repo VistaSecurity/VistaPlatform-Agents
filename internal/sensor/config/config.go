@@ -84,6 +84,10 @@ type Config struct {
 	agentSecrets agentcreds.SecretState
 }
 
+// DefaultCaptureBufferSize is the default, and the least, kernel capture
+// buffer of an interface's capture handle (CaptureConfig.BufferSize).
+const DefaultCaptureBufferSize = 32 << 20
+
 // agentSecretsMu guards every Config's agentSecrets. Package-level rather than a
 // field so a Config stays a plain copyable value.
 var agentSecretsMu sync.RWMutex
@@ -250,7 +254,12 @@ type CaptureConfig struct {
 	NetworkDiscovery bool     `json:"network_discovery"`
 	MaxConnections   int      `json:"max_connections"`
 	TimeoutSeconds   int      `json:"timeout_seconds"`
-	BufferSize       int      `json:"buffer_size"`
+	// BufferSize is the kernel capture buffer of each interface's capture
+	// handle, in bytes (file key `bufferSize`, env BUFFER_SIZE). A value
+	// below DefaultCaptureBufferSize is raised to it; see the capture
+	// package's mainBufferSize. It does not limit how much of a packet is
+	// captured.
+	BufferSize int `json:"buffer_size"`
 	// ExtraPortsToMonitor lists additional TCP ports that are captured and
 	// decoded as TLS (e.g. 9443). A port with a built-in meaning (SSH, SMB,
 	// a STARTTLS port, ...) keeps it; values outside 1-65535 are ignored.
@@ -920,7 +929,7 @@ func Load() *Config {
 			NetworkDiscovery:             getBoolEnv("NETWORK_DISCOVERY", true),
 			MaxConnections:               getIntEnv("MAX_CONNECTIONS", 1000),
 			TimeoutSeconds:               getIntEnv("TIMEOUT_SECONDS", 30),
-			BufferSize:                   getIntEnv("BUFFER_SIZE", 1024*1024), // 1MB
+			BufferSize:                   getIntEnv("BUFFER_SIZE", DefaultCaptureBufferSize),
 			ExtraPortsToMonitor:          []int{},
 			DeepScan:                     getBoolEnv("DEEP_SCAN", false),
 			STARTTLSPorts:                getIntSliceEnv("STARTTLS_PORTS", []int{25, 143, 110, 5432, 3306, 21, 5222, 389}),

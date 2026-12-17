@@ -269,8 +269,8 @@ Always last.
 | `records` | How many records of each kind were written. |
 | `endpoints` | How many distinct endpoints the CSV has (or would have). |
 | `errors` | How many `error` records were written. |
-| `warnings` | The warnings, as text, when there are any: packets dropped, an interrupted run, a collector section that did not complete, the SSH host key accepted without a pin. |
-| `partial` | `true` when some part failed; the exit status is then 2. |
+| `warnings` | The warnings, as text, when there are any: packets a live capture lost (dropped by the kernel with its capture buffer full, by the network interface, or by the decoders falling behind, each with its count), an interrupted run, a collector section that did not complete, the SSH host key accepted without a pin. |
+| `partial` | `true` when some part failed, or a live capture lost packets; the exit status is then 2. |
 | `scope` | How much was looked at, in words: "3 addresses in 1 target, depth standard, pace polite", or the packet count of a capture. |
 | `step_errors` | `host-crypto` only: how many step errors the report holds (its `errors`); `errors` above counts error records. |
 | `partial_sections` | `host-crypto` only: the report's sections that did not complete (`partial`, or `failed` marked so). |

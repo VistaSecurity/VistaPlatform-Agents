@@ -39,7 +39,14 @@ capture:
 
   # maxConnections: 1000
   # timeoutSeconds: 30
-  # bufferSize: 1048576               # bytes
+  # bufferSize: the kernel buffer of each interface's capture, in bytes: what
+  # holds packets while the sensor is busy. When it fills the kernel drops
+  # packets; the sensor logs that and counts them in the heartbeat's
+  # drop_count. Default and least 32 MiB (a smaller value, such as the 1048576
+  # older sensors wrote here, is raised to it); at most 256 MiB. Kernel memory
+  # that cannot be paged out, per interface. It does not limit packet length:
+  # packets are captured whole. Env BUFFER_SIZE. Takes effect on restart.
+  # bufferSize: 33554432
 
   # dedupTTLMinutes: minimum minutes before re-reporting the same passive
   # observation (same destination address, port, protocol). Also drives the

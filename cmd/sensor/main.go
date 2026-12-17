@@ -3286,7 +3286,7 @@ func createConfigFile(configPath, controlPlaneURL, registrationKey string, inter
 	cfg.Capture.HostObservationDNS = false
 	cfg.Capture.MaxConnections = 1000
 	cfg.Capture.TimeoutSeconds = 30
-	cfg.Capture.BufferSize = 1048576 // 1 MB
+	cfg.Capture.BufferSize = config.DefaultCaptureBufferSize
 
 	// Marshal to YAML with proper formatting
 	// Use custom formatting to ensure Windows device paths are properly quoted

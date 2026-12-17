@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"math"
 	"runtime"
 	"strconv"
 	"strings"
@@ -50,6 +49,14 @@ type PacketCapture struct {
 	// handlesClosed is set once Stop has closed them.
 	handleMu      sync.Mutex
 	handlesClosed bool
+	// counted are the live handles whose counters are read, and lossLogs
+	// the drops on each interface not yet logged; both under handleMu. See
+	// capture_buffer.go.
+	counted  []*countedHandle
+	lossLogs map[string]*lossLog
+	// mainBuffer is the kernel buffer asked for each interface's capture
+	// handle (capture.bufferSize, see mainBufferSize).
+	mainBuffer int
 	// plan is the capture filter in parts; follower is the set of endpoints
 	// added to it while a record of theirs is incomplete (follow.go). follower
 	// is nil when no handshake is recognised by content, and when a capture
@@ -70,6 +77,7 @@ type PacketCapture struct {
 	wg                sync.WaitGroup // captureInterface goroutines
 	workerWg          sync.WaitGroup // runWorker goroutines
 	flushWg           sync.WaitGroup // the periodic stale-flush goroutine
+	statsWg           sync.WaitGroup // the goroutine that reads the handles' counters
 	stopOnce          sync.Once
 	discoveries       chan *models.CryptoDiscovery
 	errors            chan error
@@ -112,8 +120,13 @@ type PacketCapture struct {
 	assemblerMu  sync.Mutex // protects assemblers (not concurrent-safe)
 	failedMu     sync.Mutex
 	failedIfaces []string // interfaces that failed to open, failed their BPF filter, or lost their packet source
-	packetCount  int64    // atomic counter
-	dropCount    int64    // atomic counter
+	packetCount  int64    // atomic counter: packets read from the capture handles
+	dropCount    int64    // atomic counter: packets read and then dropped because the decoders' queue was full
+	// bufferDrops and ifaceDrops (atomic) are what the kernel dropped with a
+	// capture buffer full, and what the interfaces dropped, as their
+	// counters last said (readCaptureStats).
+	bufferDrops int64
+	ifaceDrops  int64
 }
 
 // liveDiscoveryBuffer is the discoveries channel's depth for live capture.
@@ -338,6 +351,11 @@ func (pc *PacketCapture) Start() error {
 	// unfiltered, so there is nothing to add to. Set before any handle is
 	// open, so no packet is decoded without it.
 	pc.enableFollowing()
+	var note string
+	pc.mainBuffer, note = mainBufferSize(pc.config.Capture.BufferSize)
+	if note != "" {
+		log.Print(note)
+	}
 	var openErrs []string
 	for _, t := range targets {
 		if err := pc.startInterfaceCapture(t.Device); err != nil {
@@ -365,6 +383,7 @@ func (pc *PacketCapture) Start() error {
 
 	workerCount := runtime.NumCPU()
 	pc.startWorkers()
+	pc.watchCaptureStats()
 
 	// Periodically flush stale assembler streams
 	pc.flushWg.Add(1)
@@ -581,9 +600,13 @@ func (pc *PacketCapture) stop() {
 	log.Println("Stopping packet capture...")
 	pc.cancel()
 
+	// The kernel's last counts, while the handles are still open: what was
+	// dropped since the last periodic reading would otherwise go unreported.
+	pc.readCaptureStats(time.Now(), true)
 	// Close all handles — unblocks captureInterface goroutines blocked on Packets()
 	pc.closeHandles()
 	pc.wg.Wait()
+	pc.statsWg.Wait()
 
 	for _, lane := range pc.lanes {
 		close(lane)
@@ -683,7 +706,9 @@ func (pc *PacketCapture) GetErrors() <-chan error {
 	return pc.errors
 }
 
-// GetStats returns packet capture statistics
+// GetStats returns the packets read from the capture handles, and those of
+// them dropped because the decoders' queue was full. What the kernel dropped
+// before the sensor could read it is in Losses.
 func (pc *PacketCapture) GetStats() (packetCount, dropCount int64) {
 	return atomic.LoadInt64(&pc.packetCount), atomic.LoadInt64(&pc.dropCount)
 }
@@ -703,10 +728,19 @@ func (pc *PacketCapture) HostObservationMetrics() map[string]interface{} {
 
 // GetInterfaceStats returns packet statistics as a list of per-interface entries.
 // Currently returns a single aggregate entry covering all interfaces.
+//
+// PacketCount is the packets read from the capture handles. DropCount is the
+// packets the capture filter admitted that no decoder saw: those the kernel
+// dropped because a capture buffer was full, and those read and then dropped
+// because the decoders' queue was full. DropRatePct is DropCount over the
+// packets admitted, PacketCount plus the kernel's drops (a queue drop was
+// read, so PacketCount already holds it). What the interface itself dropped
+// is not in either: it covers traffic the filter would not have admitted.
 func (pc *PacketCapture) GetInterfaceStats() []models.InterfaceStatEntry {
 	pkt := atomic.LoadInt64(&pc.packetCount)
-	drop := atomic.LoadInt64(&pc.dropCount)
-	total := pkt + drop
+	kernel := atomic.LoadInt64(&pc.bufferDrops)
+	drop := atomic.LoadInt64(&pc.dropCount) + kernel
+	total := pkt + kernel
 	dropRate := 0.0
 	if total > 0 {
 		dropRate = float64(drop) / float64(total) * 100.0
@@ -719,30 +753,6 @@ func (pc *PacketCapture) GetInterfaceStats() []models.InterfaceStatEntry {
 			DropRatePct:   dropRate,
 		},
 	}
-}
-
-// defaultSnapLen mirrors the BufferSize default in internal/config (1 MB). It
-// is the fallback whenever the configured value cannot be expressed as a
-// positive int32 snaplen.
-const defaultSnapLen int32 = 1024 * 1024
-
-// snapLenFromConfig narrows the operator-configured capture buffer size to the
-// int32 snaplen pcap.OpenLive takes.
-//
-// Capture.BufferSize is a plain int (config `bufferSize` / env `BUFFER_SIZE`),
-// so on a 64-bit build a bare int32() conversion of a value above MaxInt32
-// wraps to a NEGATIVE snaplen. libpcap then either rejects the handle or
-// captures nothing, and the resulting error says nothing about the configured
-// number that caused it — the sensor just silently stops seeing traffic.
-//
-// Values already representable pass through unchanged, so every configuration
-// that works today keeps its exact behaviour; only the ones that cannot be
-// represented fall back to the default instead of wrapping.
-func snapLenFromConfig(bufferSize int) int32 {
-	if bufferSize <= 0 || bufferSize > math.MaxInt32 {
-		return defaultSnapLen
-	}
-	return int32(bufferSize)
 }
 
 // buildBPFFilter assembles the capture filter from the enabled features.
@@ -908,7 +918,7 @@ func anyPortEnabled(cfg *config.Config) bool {
 // resolveTargets, and starts capturing on it.
 func (pc *PacketCapture) startInterfaceCapture(iface string) error {
 	// Open interface for capture
-	handle, err := pcapOpenLive(iface, snapLenFromConfig(pc.config.Capture.BufferSize), true, pcapBlockForever)
+	handle, buffer, err := openLiveHandle(iface, pcapBlockForever, pc.mainBuffer)
 	if err != nil {
 		return fmt.Errorf("failed to open interface %s: %v", iface, err)
 	}
@@ -922,6 +932,10 @@ func (pc *PacketCapture) startInterfaceCapture(iface string) error {
 	}
 
 	pc.handles = append(pc.handles, handle)
+	pc.countHandle(handle, iface, false, buffer)
+	if buffer > 0 {
+		log.Printf("Capturing on %s with a %s kernel capture buffer", iface, mib(buffer))
+	}
 
 	// Start capture goroutine for this interface
 	pc.wg.Add(1)
@@ -990,7 +1004,7 @@ func (pc *PacketCapture) pumpPackets(packets <-chan gopacket.Packet, iface strin
 //
 // A failure here leaves the capture as it is without following, and says so.
 func (pc *PacketCapture) startFollowing(iface string) {
-	handle, err := pcapOpenLive(iface, snapLenFromConfig(pc.config.Capture.BufferSize), true, pcapFollowReadTimeout)
+	handle, buffer, err := openLiveHandle(iface, pcapFollowReadTimeout, followCaptureBuffer)
 	if err != nil {
 		log.Printf("Warning: endpoints with an incomplete record will not be captured whole on %s: a second capture handle could not be opened: %v", iface, err)
 		return
@@ -1001,6 +1015,7 @@ func (pc *PacketCapture) startFollowing(iface string) {
 		return
 	}
 	pc.followHandles = append(pc.followHandles, handle)
+	pc.countHandle(handle, iface, true, buffer)
 	pc.wg.Add(1)
 	go func() {
 		defer pc.wg.Done()
