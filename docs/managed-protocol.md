@@ -48,6 +48,18 @@ enforced whatever else an answer carries.
   metadata envelope (`defs/envelope.json`). Everything a device collector
   returns has passed the agent's projection allowlists and redaction before it
   is sent: the agents collect posture, never key material.
+- **A passive record's metadata keys are named.** `raw_metadata` is open, so
+  that a collector can add evidence without a protocol change, and the
+  platform reads it by key name: a key the sensor renames, retypes or stops
+  sending is read as empty with no error on either side. So every key a
+  passive TLS, SSH or SMB record carries is named and typed in
+  `defs/envelope.json`, and the records themselves are pinned as goldens in
+  [`fixtures/discovery-shapes/records/`](../fixtures/discovery-shapes/records/),
+  written by the real decoders. A key is present only when the sensor saw the
+  thing it names: absent means not seen. To add or change a key, change the
+  schema and the decoder together and regenerate the goldens
+  (`go test ./internal/sensor/capture/ -run TestPassiveRecords -update`); the
+  diff of the goldens is the change the platform has to be checked against.
 - **A Kubernetes inventory carries no credentials.** A `kubernetes_inventory`
   job (capability `kubernetes_inventory_v1`, offered only by a device agent
   running in a cluster) describes the cluster the agent runs in through the
@@ -174,6 +186,12 @@ In this repository, with no platform and no network:
   schema: each `valid*` and `refused*` fixture must validate, each `invalid*`
   fixture must not, every schema needs a valid fixture, every fixture needs a
   schema, and a `$ref` that leaves `schemas/managed/v1/` does not compile.
+- `internal/sensor/capture` runs one connection of each passive shape (SSH
+  with both halves, SMB, a STARTTLS upgrade, TLS on a port no table lists, TLS
+  with a ClientHello cut short) through the real capture path and compares the
+  record with its golden; each record must be a valid envelope and may carry
+  no metadata key the schema does not name. The same records, as one upload,
+  are `fixtures/managed/v1/discovery-batch/valid-passive-records.json`.
 - `internal/testsupport/fakeplatform` is an in-process platform for tests: it
   enrolls agents with a CA generated at test time, requires mTLS afterwards,
   hands out commands and jobs, takes results and rotates certificates. It

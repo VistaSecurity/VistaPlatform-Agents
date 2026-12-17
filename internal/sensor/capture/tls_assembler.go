@@ -264,11 +264,16 @@ func (f *TLSStreamFactory) emitDiscovery(state *tlsSessionState, skipDedup bool)
 		metadata[identifiedByKey] = identifiedByHandshake
 	}
 	if len(state.handshakeTypes) > 0 {
+		// In handshake order, always: ranging over the map gave the same
+		// connection a different list from one report to the next, which a
+		// reader that compares records sees as a change.
 		types := make([]string, 0)
-		names := map[uint8]string{0x01: "ClientHello", 0x02: "ServerHello", 0x0B: "Certificate"}
-		for ht := range state.handshakeTypes {
-			if name, ok := names[ht]; ok {
-				types = append(types, name)
+		for _, known := range []struct {
+			ht   uint8
+			name string
+		}{{0x01, "ClientHello"}, {0x02, "ServerHello"}, {0x0B, "Certificate"}} {
+			if state.handshakeTypes[known.ht] {
+				types = append(types, known.name)
 			}
 		}
 		metadata["handshake_types"] = types
