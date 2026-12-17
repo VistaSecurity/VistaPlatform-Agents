@@ -509,6 +509,9 @@ func (pc *PacketCapture) stop() {
 	}
 	close(pc.discoveries)
 	close(pc.errors)
+	if pc.anyPort != nil {
+		log.Printf("Connections recognised by their handshake on ports no table lists: %s", pc.anyPort.summary())
+	}
 	log.Println("Packet capture stopped")
 }
 
