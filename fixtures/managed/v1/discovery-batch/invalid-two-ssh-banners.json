@@ -1,0 +1,77 @@
+{
+  "batch_id": "5d0c1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f",
+  "count": 1,
+  "discoveries": [
+    {
+      "cipher_suite": "aes256-gcm@openssh.com",
+      "confidence": 0.9,
+      "created_at": "2026-01-02T03:04:05Z",
+      "dest_ip": "203.0.113.5",
+      "discovery_method": "passive",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "key_size": 0,
+      "port": 22,
+      "protocol": "SSH",
+      "raw_metadata": {
+        "reassembled": true,
+        "session_id": "00000000-0000-4000-8000-000000000002",
+        "ssh_banner": [
+          "SSH-2.0-OpenSSH_9.9",
+          "SSH-2.0-OpenSSH_8.2p1 Ubuntu-4ubuntu0.11"
+        ],
+        "ssh_client_banner": "SSH-2.0-OpenSSH_9.9",
+        "ssh_compression_algs": [
+          "none"
+        ],
+        "ssh_encryption_alg_c2s": "aes256-gcm@openssh.com",
+        "ssh_encryption_alg_s2c": "aes256-gcm@openssh.com",
+        "ssh_encryption_algs_c2s_client": [
+          "chacha20-poly1305@openssh.com",
+          "aes256-gcm@openssh.com"
+        ],
+        "ssh_encryption_algs_c2s_server": [
+          "aes256-gcm@openssh.com",
+          "aes128-ctr"
+        ],
+        "ssh_encryption_algs_s2c_server": [
+          "aes128-ctr",
+          "aes256-gcm@openssh.com"
+        ],
+        "ssh_host_key_algorithm": "rsa-sha2-512",
+        "ssh_host_key_algs_server": [
+          "rsa-sha2-512",
+          "rsa-sha2-256"
+        ],
+        "ssh_kex_algorithm": "curve25519-sha256",
+        "ssh_kex_algorithms_client": [
+          "mlkem768x25519-sha256",
+          "curve25519-sha256",
+          "diffie-hellman-group14-sha256"
+        ],
+        "ssh_kex_algorithms_server": [
+          "diffie-hellman-group14-sha256",
+          "curve25519-sha256"
+        ],
+        "ssh_mac_alg_c2s": "hmac-sha2-256",
+        "ssh_mac_alg_s2c": "hmac-sha2-256",
+        "ssh_mac_algs_c2s_client": [
+          "hmac-sha2-512",
+          "hmac-sha2-256"
+        ],
+        "ssh_mac_algs_c2s_server": [
+          "hmac-sha2-256"
+        ],
+        "ssh_mac_algs_s2c_server": [
+          "hmac-sha2-256"
+        ]
+      },
+      "sensor_id": "3f2b8c1e-9a7d-4e65-b0c4-2d1e8f7a6b59",
+      "session_id": "00000000-0000-4000-8000-000000000002",
+      "source_ip": "192.0.2.10",
+      "timestamp": "2026-01-02T03:04:05Z",
+      "version": ""
+    }
+  ],
+  "sensor_id": "3f2b8c1e-9a7d-4e65-b0c4-2d1e8f7a6b59",
+  "timestamp": "2026-01-02T03:04:05Z"
+}
