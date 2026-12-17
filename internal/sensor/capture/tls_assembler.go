@@ -104,6 +104,10 @@ type TLSStreamFactory struct {
 	// anyPort names the flows recognised as TLS by content, on ports
 	// classifyPort has no entry for. nil when that is off.
 	anyPort *anyPortFlows
+	// nameBudgets is set when an endpoint is reported once per server name;
+	// see tls_server_names.go. nil reports it once per address and port.
+	nameBudgets map[string]*serverNameBudget
+	namePeriod  time.Duration
 }
 
 // NewTLSStreamFactory creates a new TLSStreamFactory
@@ -218,6 +222,9 @@ func (f *TLSStreamFactory) FlushOldSessions(maxAge time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	if f.nameBudgets != nil {
+		f.pruneServerNames(time.Now())
+	}
 	cutoff := time.Now().Add(-maxAge)
 	for key, state := range f.sessions {
 		if state.lastSeen.Before(cutoff) && !state.complete {
@@ -237,7 +244,7 @@ func (f *TLSStreamFactory) emitDiscovery(state *tlsSessionState, skipDedup bool)
 	// f.cache is the shared ConnectionCache used by the fallback path too,
 	// so the 60-minute rest period applies consistently across both paths.
 	if !skipDedup && f.cache != nil && state.serverIP != "" {
-		shouldReport, _ := f.cache.ShouldReport(state.serverIP, state.serverPort, "TLS")
+		shouldReport, _ := f.cache.ShouldReport(state.serverIP, state.serverPort, f.dedupKey(state))
 		if !shouldReport {
 			return
 		}
