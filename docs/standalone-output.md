@@ -101,6 +101,16 @@ captured: a field that is absent was not seen, and there is no `ja3_hash` or
 records may have the same `dest_ip` and `port` and differ in `sni`. Count
 endpoints by address and port, sites by `sni`.
 
+An endpoint may also have two records for the same name: one written from a
+connection the capture saw only part of (no certificate, or
+`client_hello_truncated`), and a later one from a connection it saw whole (see
+[Capture live for a while](standalone.md#capture-live-for-a-while)). The same
+holds for a resumed TLS 1.2 session, which shows no certificate, followed by a
+full handshake. The later record is the fuller description of the server; the
+two may come from different clients, so the client's fields can differ. There
+is at most one of each per endpoint and name. SSH is the same: a record with
+one side's lists may be followed by one with both.
+
 SSH: `ssh_banner` is the SERVER's identification string and is absent when the
 capture never saw the server speak; the client's is `ssh_client_banner`. The
 lists each side offered are `ssh_kex_algorithms_client`,
@@ -270,8 +280,9 @@ Always last.
 
 One row per distinct endpoint (host, port, protocol, and what was observed on
 it). A scan adds a row for each port that was open or identified. A passive capture sees the same handshake many times; the CSV lists it
-once. A cell is empty when that value was not observed; it is never `0` for
-"unknown".
+once. An endpoint first seen in part and then whole has a row for each: the
+later one has the certificate cells filled. A cell is empty when that value
+was not observed; it is never `0` for "unknown".
 
 | Column | From |
 |---|---|

@@ -113,6 +113,32 @@ type TLSStreamFactory struct {
 	// see tls_server_names.go. nil reports it once per address and port.
 	nameBudgets map[string]*serverNameBudget
 	namePeriod  time.Duration
+	// follow asks for an endpoint to be captured whole when a record of it
+	// comes out incomplete; nil when nothing is followed. See follow.go.
+	follow *endpointFollower
+}
+
+// setFollower sets what incomplete records ask to be followed by.
+func (f *TLSStreamFactory) setFollower(follow *endpointFollower) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.follow = follow
+}
+
+// whole reports whether the record this session makes lacks nothing a
+// passive capture can read: the client's whole hello, the server's hello,
+// and the certificate chain where the protocol shows one (TLS 1.3 encrypts
+// its own).
+//
+// A resumed TLS 1.2 session shows no certificate however much of it is
+// captured, and is NOT whole: the endpoint has a certificate, a full
+// handshake will show it, and the record of that one must not be silenced by
+// the record of this one.
+func (st *tlsSessionState) whole() bool {
+	if !st.handshakeTypes[0x01] || st.clientHelloTruncated || !st.handshakeTypes[0x02] {
+		return false
+	}
+	return st.version == "TLS 1.3" || len(st.certificates) > 0
 }
 
 // NewTLSStreamFactory creates a new TLSStreamFactory
@@ -250,10 +276,18 @@ func (f *TLSStreamFactory) emitDiscovery(state *tlsSessionState, skipDedup bool)
 	// Dedup check: skip if the same server endpoint was recently reported.
 	// f.cache is the shared ConnectionCache used by the fallback path too,
 	// so the 60-minute rest period applies consistently across both paths.
-	if !skipDedup && f.cache != nil && state.serverIP != "" {
-		shouldReport, _ := f.cache.ShouldReport(state.serverIP, state.serverPort, f.dedupKey(state))
-		if !shouldReport {
+	if !skipDedup && state.serverIP != "" {
+		whole, label := state.whole(), f.dedupKey(state)
+		if whole {
+			f.follow.done(state.serverIP, state.serverPort, label)
+		}
+		if f.cache != nil && !reportOnce(f.cache, state.serverIP, state.serverPort, label, whole) {
 			return
+		}
+		if !whole {
+			// Reported, and incomplete: capture this endpoint's next
+			// connection whole.
+			f.follow.want(state.serverIP, state.serverPort, label, time.Now())
 		}
 	}
 	metadata := map[string]interface{}{
