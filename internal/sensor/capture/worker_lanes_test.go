@@ -105,8 +105,13 @@ func TestWorkersReadEachConnectionInOrder(t *testing.T) {
 	const conns = 150
 	for round := 0; round < 5; round++ {
 		pc := NewPacketCapture(plainConfig())
-		if len(pc.lanes) < 2 {
-			pc.lanes = newLanes(4)
+		// Four workers whatever the machine has, each queue deep enough for
+		// every packet below: the packets are queued before a worker starts,
+		// and the queue a machine's CPU count gives is smaller than that on
+		// a machine with few CPUs.
+		pc.lanes = make([]chan capturedPacket, 4)
+		for i := range pc.lanes {
+			pc.lanes[i] = make(chan capturedPacket, conns*6)
 		}
 		for i := 0; i < conns; i++ {
 			server := net.IPv4(198, 51, 100, byte(i+1)).String()
