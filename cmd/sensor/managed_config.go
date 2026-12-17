@@ -160,6 +160,35 @@ func (s *Sensor) registerManagedSettings(a *desiredstate.Applier) {
 		return nil
 	})
 
+	// The two capture-scope settings. Each changes the capture filter, which
+	// is fixed when the interface handle opens, so like the additional ports
+	// a change is recorded and persisted at once and reported pending-restart
+	// until the capture reopens with it.
+	a.Handle(agentconfig.KeyAnyPortHandshakes, desiredstate.BoolSetter(func(on bool) error {
+		if on != s.config.Capture.AnyPortHandshakes {
+			if err := s.persistCaptureSetting("anyPortHandshakes", on); err != nil {
+				return err
+			}
+		}
+		s.config.Capture.AnyPortHandshakes = on
+		if on != running.AnyPortHandshakes {
+			return desiredstate.ErrNeedsRestart
+		}
+		return nil
+	}))
+	a.Handle(agentconfig.KeyHandshakePacketsOnly, desiredstate.BoolSetter(func(on bool) error {
+		if on != s.config.Capture.HandshakePacketsOnly {
+			if err := s.persistCaptureSetting("handshakePacketsOnly", on); err != nil {
+				return err
+			}
+		}
+		s.config.Capture.HandshakePacketsOnly = on
+		if on != running.HandshakePacketsOnly {
+			return desiredstate.ErrNeedsRestart
+		}
+		return nil
+	}))
+
 	a.Handle(agentconfig.KeyDedupTTLMinutes, func(v agentconfig.Value) error {
 		if v.I == nil {
 			return fmt.Errorf("expected a whole number of minutes, got %q", v.String())
@@ -219,6 +248,11 @@ func sensorLocalValues(cfg *config.Config) agentconfig.Values {
 		agentconfig.KeyNetworkDiscovery:   agentconfig.Bool(cfg.Capture.NetworkDiscovery),
 		agentconfig.KeyHostObservation:    agentconfig.Bool(cfg.Capture.HostObservation),
 		agentconfig.KeyHostObservationDNS: agentconfig.Bool(cfg.Capture.HostObservationDNS),
+		// What the capture scope is set to. A sensor whose file turns any-port
+		// recognition off must say so on its first beat, or the platform
+		// adopts the default and turns it back on.
+		agentconfig.KeyAnyPortHandshakes:    agentconfig.Bool(cfg.Capture.AnyPortHandshakes),
+		agentconfig.KeyHandshakePacketsOnly: agentconfig.Bool(cfg.Capture.HandshakePacketsOnly),
 		// Always, like the bools: "no additional ports" is a value, and the
 		// list is what the capture actually admits — invalid entries in the
 		// file are ignored by the capture, so they are left out here too.

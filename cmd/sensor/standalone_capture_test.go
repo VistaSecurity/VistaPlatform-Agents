@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -93,8 +94,9 @@ func realTLS12Handshake(t *testing.T) []chunk {
 	return chunks
 }
 
-// writeHandshakePcap writes one TCP connection per server address carrying
-// the recorded handshake, from a client in a private test range.
+// writeHandshakePcap writes one TCP connection per server carrying the
+// recorded handshake, from a client in a private test range. A server is an
+// address, on port 443, or "address:port".
 func writeHandshakePcap(t *testing.T, servers ...string) string {
 	t.Helper()
 	chunks := realTLS12Handshake(t)
@@ -111,11 +113,18 @@ func writeHandshakePcap(t *testing.T, servers ...string) string {
 	ts := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
 	const client, clientPort = "10.0.0.10", 50000
 	for _, server := range servers {
+		serverPort := 443
+		if host, port, err := net.SplitHostPort(server); err == nil {
+			server = host
+			if serverPort, err = strconv.Atoi(port); err != nil {
+				t.Fatalf("server port %q: %v", port, err)
+			}
+		}
 		cliSeq, srvSeq := uint32(1000), uint32(5000)
 		emit := func(fromClient, syn, fin bool, payload []byte) {
-			src, dst, sport, dport, seq, ack := client, server, clientPort, 443, cliSeq, srvSeq
+			src, dst, sport, dport, seq, ack := client, server, clientPort, serverPort, cliSeq, srvSeq
 			if !fromClient {
-				src, dst, sport, dport, seq, ack = server, client, 443, clientPort, srvSeq, cliSeq
+				src, dst, sport, dport, seq, ack = server, client, serverPort, clientPort, srvSeq, cliSeq
 			}
 			eth := &layers.Ethernet{SrcMAC: net.HardwareAddr{2, 0, 0, 0, 0, 1}, DstMAC: net.HardwareAddr{2, 0, 0, 0, 0, 2}, EthernetType: layers.EthernetTypeIPv4}
 			ip := &layers.IPv4{Version: 4, IHL: 5, TTL: 64, Protocol: layers.IPProtocolTCP, SrcIP: net.ParseIP(src), DstIP: net.ParseIP(dst)}
@@ -334,6 +343,8 @@ func TestStandaloneCaptureRefusesBadFlags(t *testing.T) {
 		{[]string{"capture", "--pcap", "x.pcap", "--duration", "1s"}, "--duration applies to --interface only"},
 		{[]string{"capture", "--pcap", "x.pcap", "--format", "xml"}, "unknown output format"},
 		{[]string{"capture", "--nonsense"}, "flag provided but not defined"},
+		{[]string{"capture", "--interface", "eth0", "--duration", "1s", "--known-ports-only", "--handshake-packets-only"}, "--known-ports-only and --handshake-packets-only cannot be used together"},
+		{[]string{"capture", "--pcap", "x.pcap", "--handshake-packets-only"}, "--handshake-packets-only applies to --interface only"},
 	} {
 		code, stdout, stderr := runCmd(t, standaloneEnv{}, tc.args...)
 		if code != 1 || !strings.Contains(stderr, tc.want) {
@@ -365,9 +376,59 @@ func TestStandaloneCaptureUnopenableFileIsAnErrorRecord(t *testing.T) {
 	}
 }
 
+// A TLS server on a port no table lists is reported, marked as recognised by
+// its handshake; --known-ports-only goes back to the port table and reports
+// only the server on 443.
+func TestStandaloneCaptureRecognisesTLSOnAnUnlistedPort(t *testing.T) {
+	pcap := writeHandshakePcap(t, "10.0.0.20", "10.0.0.30:6443")
+	seen := func(args ...string) map[int]string {
+		t.Helper()
+		out := filepath.Join(t.TempDir(), "out.jsonl")
+		code, _, stderr := runCmd(t, standaloneEnv{}, append([]string{"capture", "--pcap", pcap, "--out", out}, args...)...)
+		if code != 0 {
+			t.Fatalf("%v: exit %d; stderr:\n%s", args, code, stderr)
+		}
+		data, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byPort := map[int]string{}
+		for _, r := range records(t, data) {
+			if r.Kind != "passive_observation" {
+				continue
+			}
+			var d passiveData
+			if err := json.Unmarshal(r.Data, &d); err != nil {
+				t.Fatal(err)
+			}
+			if d.Protocol == "TLS" {
+				how, _ := d.RawMetadata["identified_by"].(string)
+				byPort[d.Port] = d.Version + "/" + how
+			}
+		}
+		return byPort
+	}
+
+	all := seen()
+	if all[443] != "TLS 1.2/" {
+		t.Errorf("port 443 = %q, want TLS 1.2 with no identified_by (the port table knows it)", all[443])
+	}
+	if all[6443] != "TLS 1.2/handshake" {
+		t.Errorf("port 6443 = %q, want TLS 1.2 identified by its handshake", all[6443])
+	}
+
+	listed := seen("--known-ports-only")
+	if _, ok := listed[6443]; ok {
+		t.Errorf("--known-ports-only still reported port 6443: %v", listed)
+	}
+	if listed[443] != "TLS 1.2/" {
+		t.Errorf("--known-ports-only: port 443 = %q, want TLS 1.2", listed[443])
+	}
+}
+
 func TestStandaloneHelpListsEveryFlagAndSaysNoPlatform(t *testing.T) {
 	for cmd, flags := range map[string][]string{
-		"capture": {"-pcap", "-interface", "-duration", "-out", "-format", "-quiet"},
+		"capture": {"-pcap", "-interface", "-duration", "-known-ports-only", "-handshake-packets-only", "-out", "-format", "-quiet"},
 		"scan":    {"-target", "-targets-file", "-depth", "-pace", "-allow-public", "-timeout", "-out", "-format", "-quiet"},
 	} {
 		code, _, stderr := runCmd(t, standaloneEnv{}, cmd, "--help")

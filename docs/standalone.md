@@ -91,10 +91,15 @@ industrial protocols, and the host traffic (ARP, DHCP, mDNS, NetBIOS, LLDP,
 CDP) in a pcap or pcapng file, to its end. It sends no packets, needs no
 privileges, and drops nothing however large the file is.
 
-TLS is recognised on the usual TLS and STARTTLS ports. A TLS service on an
-unusual port is not decoded passively; `scan` it instead. TLS 1.3 encrypts the
-server's certificate, so a passive capture sees certificates only for TLS 1.2
-and earlier.
+TLS, SSH, QUIC and WireGuard are recognised on any port, by the first bytes of
+the handshake: a Kubernetes API server on 6443, SSH on 2222 or on 443, DNS over
+QUIC on 853. Such an observation carries `"identified_by": "handshake"` in its
+metadata. The other protocols are decoded on their usual ports. A capture file
+is read whole, so a connection recognised by its handshake is followed to the
+end. `--known-ports-only` decodes the sensor's listed ports and nothing else.
+
+TLS 1.3 encrypts the server's certificate, so a passive capture sees
+certificates only for TLS 1.2 and earlier.
 
 ## Capture live for a while
 
@@ -113,6 +118,16 @@ sees. Run with `sudo`, the output file still belongs to you.
 - Windows: run from an elevated prompt with Npcap installed. Name the
   interface by its adapter name (`Ethernet`, `Wi-Fi`); a name that does not
   match is refused with the list of capture devices.
+
+On a live interface the sensor reads its listed ports whole and, from every
+other port, only the packet that begins a handshake. So on an unlisted port it
+reports what the hellos carry (the server name, the negotiated version and
+cipher suite) and not what follows in later packets: a TLS 1.2 certificate
+chain, or the rest of a ClientHello too large for one packet.
+
+`--handshake-packets-only` applies that to the listed TLS and SSH ports too.
+The sensor then reads a small fraction of the traffic, which suits a busy
+interface, and gives up the same later packets on every port.
 
 If the decoders cannot keep up with the interface, the summary says how many
 packets were dropped and the result is marked partial (exit 2).

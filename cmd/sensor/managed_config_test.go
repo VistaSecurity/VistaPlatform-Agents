@@ -27,6 +27,7 @@ func testSensor(t *testing.T) *Sensor {
 				HostObservation:              true,
 				HostObservationWindowSeconds: 60,
 				DedupTTLMinutes:              60,
+				AnyPortHandshakes:            true,
 			},
 			ReportingInterval: 5 * time.Minute,
 		},
@@ -125,6 +126,8 @@ func TestEachSettingWritesItsOwnField(t *testing.T) {
 		agentconfig.KeyDedupTTLMinutes:         agentconfig.Int(15),
 		agentconfig.KeyReportingInterval:       agentconfig.Int(120),
 		agentconfig.KeyExtraTLSPorts:           agentconfig.Text("9443,10443"),
+		agentconfig.KeyAnyPortHandshakes:       agentconfig.Bool(false),
+		agentconfig.KeyHandshakePacketsOnly:    agentconfig.Bool(true),
 	})
 
 	c := s.config.Capture
@@ -142,6 +145,8 @@ func TestEachSettingWritesItsOwnField(t *testing.T) {
 		{"dedup_ttl_minutes", c.DedupTTLMinutes, 15},
 		{"reporting_interval_seconds", s.config.ReportingInterval, 2 * time.Minute},
 		{"extra_tls_ports", agentconfig.FormatPortList(c.ExtraPortsToMonitor), "9443,10443"},
+		{"any_port_handshakes", c.AnyPortHandshakes, false},
+		{"handshake_packets_only", c.HandshakePacketsOnly, true},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s wrote %v, want %v — check the setter is writing its own field", tc.name, tc.got, tc.want)
@@ -410,6 +415,114 @@ func TestExtraTLSPortsConvergeAcrossARestart(t *testing.T) {
 	s.applier.Apply("reverted", agentconfig.Values{agentconfig.KeyExtraTLSPorts: agentconfig.Text("")})
 	if _, failures, pending := s.applier.Report(); len(failures) != 0 || len(pending) != 0 {
 		t.Fatalf("reverted before restart: failures=%v pending=%v", failures, pending)
+	}
+}
+
+// The capture scope (handshakes on any port, handshake packets only) is in the
+// capture filter, so a change from the platform is recorded and persisted at
+// once and reported pending-restart on every apply until the capture reopens
+// with it; after the restart it is in force and reported as running. Putting
+// the value back before a restart clears the pending flag.
+func TestCaptureScopeSettingsConvergeAcrossARestart(t *testing.T) {
+	for _, tc := range []struct {
+		key     agentconfig.Key
+		want    bool // the opposite of what the sensor starts with
+		yamlKey string
+		field   func(config.CaptureConfig) bool
+	}{
+		{agentconfig.KeyAnyPortHandshakes, false, "anyPortHandshakes", func(c config.CaptureConfig) bool { return c.AnyPortHandshakes }},
+		{agentconfig.KeyHandshakePacketsOnly, true, "handshakePacketsOnly", func(c config.CaptureConfig) bool { return c.HandshakePacketsOnly }},
+	} {
+		t.Run(string(tc.key), func(t *testing.T) {
+			s := testSensor(t)
+			s.setupAgentConfig("test")
+			if got := s.applier.Running()[tc.key]; !got.Equal(agentconfig.Bool(!tc.want)) {
+				t.Fatalf("at startup running = %v, want %v: the sensor reports its own setting", got, !tc.want)
+			}
+			want := agentconfig.Values{tc.key: agentconfig.Bool(tc.want)}
+
+			for _, rev := range []string{"scope", "unrelated-revision"} {
+				s.applier.Apply(rev, want)
+				_, failures, pending := s.applier.Report()
+				if len(failures) != 0 {
+					t.Fatalf("%s: failures = %v", rev, failures)
+				}
+				if len(pending) != 1 || pending[0] != string(tc.key) {
+					t.Fatalf("%s: pending = %v, want [%s]: the running capture filter has not changed", rev, pending, tc.key)
+				}
+				if got := s.applier.Running()[tc.key]; !got.Equal(agentconfig.Bool(!tc.want)) {
+					t.Fatalf("%s: running = %v, want the startup value until the capture reopens", rev, got)
+				}
+			}
+			if tc.field(s.config.Capture) != tc.want {
+				t.Errorf("recorded = %v, want %v", tc.field(s.config.Capture), tc.want)
+			}
+
+			reloaded, err := config.LoadFromFile(s.configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.field(reloaded.Capture) != tc.want {
+				t.Fatalf("%s was not saved as %v: a restart would come back with the old capture filter", tc.yamlKey, tc.want)
+			}
+			restarted := &Sensor{config: reloaded, configPath: s.configPath}
+			restarted.setupAgentConfig("test")
+			restarted.applier.Apply("scope", want)
+			if _, failures, pending := restarted.applier.Report(); len(failures) != 0 || len(pending) != 0 {
+				t.Fatalf("after restart: failures=%v pending=%v, want applied", failures, pending)
+			}
+			if got := restarted.applier.Running()[tc.key]; !got.Equal(agentconfig.Bool(tc.want)) {
+				t.Errorf("after restart running = %v, want %v reported as in effect", got, tc.want)
+			}
+
+			s.applier.Apply("reverted", agentconfig.Values{tc.key: agentconfig.Bool(!tc.want)})
+			if _, failures, pending := s.applier.Report(); len(failures) != 0 || len(pending) != 0 {
+				t.Fatalf("reverted before restart: failures=%v pending=%v", failures, pending)
+			}
+		})
+	}
+}
+
+// The registry's default is what the binary does with no setting at all, and
+// what a sensor older than the setting does decides whether the console may
+// treat it as running the default. Recognising handshakes on any port is on by
+// default and an older sensor does not do it; capturing handshake packets only
+// is off by default and an older sensor does not do it either.
+func TestCaptureScopeDefaultsMatchTheBinary(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sensor-config.yaml")
+	if err := os.WriteFile(path, []byte("sensorId: test\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadFromFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		key        agentconfig.Key
+		binary     bool
+		olderIsDef bool
+	}{
+		{agentconfig.KeyAnyPortHandshakes, cfg.Capture.AnyPortHandshakes, false},
+		{agentconfig.KeyHandshakePacketsOnly, cfg.Capture.HandshakePacketsOnly, true},
+	} {
+		f, ok := agentconfig.Registry[tc.key]
+		if !ok {
+			t.Fatalf("%s is not registered", tc.key)
+		}
+		if !f.Default.Equal(agentconfig.Bool(tc.binary)) {
+			t.Errorf("%s: registry default %v, but a sensor with no setting runs %v", tc.key, f.Default, tc.binary)
+		}
+		if f.Apply != agentconfig.ApplyOnRestart {
+			t.Errorf("%s: apply mode %v, want on restart: it is part of the capture filter", tc.key, f.Apply)
+		}
+		if f.OlderDevicesRunDefault != tc.olderIsDef {
+			t.Errorf("%s: OlderDevicesRunDefault = %v, want %v", tc.key, f.OlderDevicesRunDefault, tc.olderIsDef)
+		}
+		// A confirmed setting is never adopted from the sensor's own report,
+		// so a sensor configured in its file would be reset on first contact.
+		if f.Confirm != "" {
+			t.Errorf("%s asks for a confirmation: the platform would then not adopt a sensor's own setting", tc.key)
+		}
 	}
 }
 

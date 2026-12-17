@@ -104,6 +104,8 @@ func TestFirstHeartbeatCarriesTheSensorsOwnConfiguration(t *testing.T) {
 			HostObservationDNS:           true,               // registry default: false
 			DedupTTLMinutes:              15,                 // registry default: 60
 			ExtraPortsToMonitor:          []int{10443, 9443}, // registry default: none
+			AnyPortHandshakes:            false,              // registry default: true
+			HandshakePacketsOnly:         true,               // registry default: false
 		},
 	}
 
@@ -127,6 +129,8 @@ func TestFirstHeartbeatCarriesTheSensorsOwnConfiguration(t *testing.T) {
 		agentconfig.KeyReportingInterval:     agentconfig.Int(45),
 		agentconfig.KeyLogLevel:              agentconfig.Text("debug"),
 		agentconfig.KeyExtraTLSPorts:         agentconfig.Text("9443,10443"),
+		agentconfig.KeyAnyPortHandshakes:     agentconfig.Bool(false),
+		agentconfig.KeyHandshakePacketsOnly:  agentconfig.Bool(true),
 	}
 
 	got := cp.lastBeat().ConfigRunning

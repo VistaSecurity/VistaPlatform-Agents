@@ -67,6 +67,19 @@ capture:
   # deprecated cipher suites. Off by default; prefer enabling it on a job.
   # deepScan: false
 
+  # anyPortHandshakes: recognise a TLS, SSH, QUIC or WireGuard handshake by
+  # its first bytes on any port, not only the ports listed above. The capture
+  # filter admits the packet that begins a handshake and nothing else of that
+  # connection, so the extra load is one or two packets per connection.
+  # On unless set to false.
+  # anyPortHandshakes: true
+
+  # handshakePacketsOnly: stop reading the TLS and SSH ports whole; take only
+  # handshake packets on every port. Far less traffic reaches the sensor. What
+  # follows the hellos in later packets is not seen: a TLS 1.2 certificate
+  # chain, and the tail of a ClientHello that spans packets.
+  # handshakePacketsOnly: false
+
   # Protocol decoders, each on unless set to false.
   # enableJA3: true
   # enableSTARTTLS: true

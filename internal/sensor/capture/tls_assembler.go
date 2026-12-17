@@ -38,7 +38,9 @@ type tlsSessionState struct {
 	clientIP   string
 	iface      string
 	protocol   string
-	buffer     []byte // STARTTLS streams only; a TLSStream keeps its own per-direction buffer
+	// byContent is set when the flow was named by its handshake, not its port.
+	byContent bool
+	buffer    []byte // STARTTLS streams only; a TLSStream keeps its own per-direction buffer
 	// openStreams counts the TLSStreams (one per direction) sharing this
 	// session; the session is finished when the last one completes.
 	openStreams int
@@ -100,6 +102,9 @@ type TLSStreamFactory struct {
 	enableSTARTTLS bool
 	starttlsPorts  []int
 	extraPorts     extraTLSPorts // operator-declared TLS ports; see classifyPort
+	// anyPort names the flows recognised as TLS by content, on ports
+	// classifyPort has no entry for. nil when that is off.
+	anyPort *anyPortFlows
 }
 
 // NewTLSStreamFactory creates a new TLSStreamFactory
@@ -143,6 +148,14 @@ func (f *TLSStreamFactory) New(netFlow, transportFlow gopacket.Flow) tcpassembly
 		protocol = f.classifyPort(portFromEndpoint(transportFlow.Src()))
 		fromServer = protocol != ""
 	}
+	byContent := false
+	if protocol == "" {
+		// No port names this flow: it is here because its bytes began a TLS
+		// handshake, and the hello that was seen says which side is which.
+		if known, srv := f.anyPort.tlsOrientation(netFlow, transportFlow); known {
+			protocol, fromServer, byContent = protoTLS, srv, true
+		}
+	}
 	key := tlsFlowKey{net: netFlow, transport: transportFlow}
 	if fromServer {
 		key = tlsFlowKey{net: netFlow.Reverse(), transport: transportFlow.Reverse()}
@@ -157,6 +170,7 @@ func (f *TLSStreamFactory) New(netFlow, transportFlow gopacket.Flow) tcpassembly
 			serverPort:     portFromEndpoint(key.transport.Dst()),
 			clientIP:       key.net.Src().String(),
 			protocol:       protocol,
+			byContent:      byContent,
 			handshakeTypes: make(map[uint8]bool),
 			lastSeen:       time.Now(),
 		}
@@ -205,6 +219,9 @@ func (f *TLSStreamFactory) emitDiscovery(state *tlsSessionState, skipDedup bool)
 	metadata := map[string]interface{}{
 		"session_id":  state.sessionID,
 		"reassembled": true,
+	}
+	if state.byContent {
+		metadata[identifiedByKey] = identifiedByHandshake
 	}
 	if len(state.handshakeTypes) > 0 {
 		types := make([]string, 0)
