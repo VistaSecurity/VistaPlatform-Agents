@@ -91,6 +91,16 @@ upgraded (SMTP, IMAP, POP3, FTP, XMPP, LDAP, PostgreSQL, MySQL) is a TLS record
 with `starttls_detected`, `starttls_protocol` and `starttls_port`, and carries
 the same keys.
 
+`client_hello_truncated: true` means the capture held only the beginning of
+the client's hello (see [Capture live for a while](standalone.md#capture-live-for-a-while)).
+The client's fields on that record are the ones that were complete in what was
+captured: a field that is absent was not seen, and there is no `ja3_hash` or
+`ja4_fingerprint`, which are computed over the whole message.
+
+`capture` writes one TLS record per server name on a shared address, so two
+records may have the same `dest_ip` and `port` and differ in `sni`. Count
+endpoints by address and port, sites by `sni`.
+
 SSH: `ssh_banner` is the SERVER's identification string and is absent when the
 capture never saw the server speak; the client's is `ssh_client_banner`. The
 lists each side offered are `ssh_kex_algorithms_client`,

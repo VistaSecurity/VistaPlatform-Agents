@@ -101,6 +101,13 @@ end. `--known-ports-only` decodes the sensor's listed ports and nothing else.
 TLS 1.3 encrypts the server's certificate, so a passive capture sees
 certificates only for TLS 1.2 and earlier.
 
+One address and port often serves many sites: a reverse proxy, an ingress
+controller, a CDN edge. `capture` writes a TLS record for each server name the
+clients asked for (`raw_metadata.sni`), so every site behind a shared address
+is listed, each with its own certificate where TLS 1.2 showed one. At most 64
+names are recorded for one endpoint. `--one-record-per-endpoint` writes one
+record per address and port instead, which is what the managed sensor sends.
+
 ## Capture live for a while
 
 ```bash
@@ -123,7 +130,10 @@ On a live interface the sensor reads its listed ports whole and, from every
 other port, only the packet that begins a handshake. So on an unlisted port it
 reports what the hellos carry (the server name, the negotiated version and
 cipher suite) and not what follows in later packets: a TLS 1.2 certificate
-chain, or the rest of a ClientHello too large for one packet.
+chain, or the rest of a ClientHello too large for one packet. A ClientHello
+that was cut this way is still read for what its first packet holds, usually
+the server name and the offered cipher suites, and the record says so with
+`"client_hello_truncated": true`.
 
 `--handshake-packets-only` applies that to the listed TLS and SSH ports too.
 The sensor then reads a small fraction of the traffic, which suits a busy
