@@ -106,6 +106,7 @@ func TestFirstHeartbeatCarriesTheSensorsOwnConfiguration(t *testing.T) {
 			ExtraPortsToMonitor:          []int{10443, 9443}, // registry default: none
 			AnyPortHandshakes:            false,              // registry default: true
 			HandshakePacketsOnly:         true,               // registry default: false
+			RecordPerServerName:          true,               // registry default: false
 		},
 	}
 
@@ -131,6 +132,7 @@ func TestFirstHeartbeatCarriesTheSensorsOwnConfiguration(t *testing.T) {
 		agentconfig.KeyExtraTLSPorts:         agentconfig.Text("9443,10443"),
 		agentconfig.KeyAnyPortHandshakes:     agentconfig.Bool(false),
 		agentconfig.KeyHandshakePacketsOnly:  agentconfig.Bool(true),
+		agentconfig.KeyRecordPerServerName:   agentconfig.Bool(true),
 	}
 
 	got := cp.lastBeat().ConfigRunning

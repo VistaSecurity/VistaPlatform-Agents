@@ -28,6 +28,8 @@ func runCapture(env standaloneEnv, args []string) int {
 		// looked at; see config.CaptureConfig.AnyPortHandshakes.
 		knownPortsOnly bool
 		handshakeOnly  bool
+		// perEndpoint goes back to one TLS record per address and port.
+		perEndpoint bool
 	)
 	fs := newFlagSet(env, "capture", "--pcap FILE | --interface IF --duration D [output flags]",
 		"Decode TLS, SSH, STARTTLS, QUIC, IKE, WireGuard, OpenVPN, SMB, Kerberos, the OT protocols and\n"+
@@ -39,6 +41,7 @@ func runCapture(env standaloneEnv, args []string) int {
 	fs.DurationVar(&duration, "duration", 0, "how long to capture live, e.g. 10m (required with --interface; Ctrl-C ends early)")
 	fs.BoolVar(&knownPortsOnly, "known-ports-only", false, "decode only the ports the sensor knows; by default a TLS, SSH, QUIC or WireGuard handshake is recognised on any port")
 	fs.BoolVar(&handshakeOnly, "handshake-packets-only", false, "live capture: take only the packets that begin a handshake, on every port; much less traffic is read, and what follows the hellos (a TLS 1.2 certificate chain) is not seen")
+	fs.BoolVar(&perEndpoint, "one-record-per-endpoint", false, "write one TLS record per address and port; by default each server name seen on a shared address gets its own record")
 	output.register(fs)
 	if code, ok := parseFlags(fs, args); !ok {
 		return code
@@ -80,6 +83,9 @@ func runCapture(env standaloneEnv, args []string) int {
 	if handshakeOnly {
 		cfg.Capture.HandshakePacketsOnly = true
 	}
+	// A person reading the output wants every site behind a shared address.
+	// The managed sensor leaves this off: see config.RecordPerServerName.
+	cfg.Capture.RecordPerServerName = !perEndpoint
 	var pc *capture.PacketCapture
 	if pcapPath != "" {
 		pc = capture.NewFileCapture(cfg)

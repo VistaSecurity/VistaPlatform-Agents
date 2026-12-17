@@ -86,6 +86,11 @@ type tlsSessionState struct {
 	// mTLS detection — track client certificate exchange
 	sawCertRequest     bool
 	clientCertificates []models.CertificateInfo
+	// partialHello is what could be read of a ClientHello whose end has not
+	// arrived; clientHelloTruncated says the record was written from it. See
+	// tls_client_hello_partial.go.
+	partialHello         *partialClientHello
+	clientHelloTruncated bool
 }
 
 // TLSStreamFactory creates TLSStream instances for each new TCP flow.
@@ -104,6 +109,10 @@ type TLSStreamFactory struct {
 	// anyPort names the flows recognised as TLS by content, on ports
 	// classifyPort has no entry for. nil when that is off.
 	anyPort *anyPortFlows
+	// nameBudgets is set when an endpoint is reported once per server name;
+	// see tls_server_names.go. nil reports it once per address and port.
+	nameBudgets map[string]*serverNameBudget
+	namePeriod  time.Duration
 }
 
 // NewTLSStreamFactory creates a new TLSStreamFactory
@@ -218,9 +227,13 @@ func (f *TLSStreamFactory) FlushOldSessions(maxAge time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	if f.nameBudgets != nil {
+		f.pruneServerNames(time.Now())
+	}
 	cutoff := time.Now().Add(-maxAge)
 	for key, state := range f.sessions {
 		if state.lastSeen.Before(cutoff) && !state.complete {
+			state.settlePartialClientHello()
 			if len(state.handshakeTypes) > 0 && state.protocol != "" {
 				f.emitDiscovery(state, false)
 			}
@@ -233,11 +246,12 @@ func (f *TLSStreamFactory) FlushOldSessions(maxAge time.Duration) {
 // emitDiscovery creates and sends a CryptoDiscovery for a completed/timed-out session.
 // Must be called with f.mu held. skipDedup bypasses ConnectionCache (e.g. mTLS supplemental emit).
 func (f *TLSStreamFactory) emitDiscovery(state *tlsSessionState, skipDedup bool) {
+	state.settlePartialClientHello()
 	// Dedup check: skip if the same server endpoint was recently reported.
 	// f.cache is the shared ConnectionCache used by the fallback path too,
 	// so the 60-minute rest period applies consistently across both paths.
 	if !skipDedup && f.cache != nil && state.serverIP != "" {
-		shouldReport, _ := f.cache.ShouldReport(state.serverIP, state.serverPort, "TLS")
+		shouldReport, _ := f.cache.ShouldReport(state.serverIP, state.serverPort, f.dedupKey(state))
 		if !shouldReport {
 			return
 		}
@@ -299,6 +313,11 @@ func (f *TLSStreamFactory) emitDiscovery(state *tlsSessionState, skipDedup bool)
 	// version so it can never be mistaken for what the connection used.
 	if state.clientMaxOfferedVersion != "" {
 		metadata["client_max_offered_version"] = state.clientMaxOfferedVersion
+	}
+	if state.clientHelloTruncated {
+		// The ClientHello's end was not captured: the fields below that come
+		// from it are the ones that were complete, and there is no JA3 or JA4.
+		metadata["client_hello_truncated"] = true
 	}
 	if state.sniServerName != "" {
 		metadata["sni_server_name"] = state.sniServerName
@@ -475,6 +494,7 @@ func (s *TLSStream) Reassembled(reassembly []tcpassembly.Reassembly) {
 		s.buffer = append(s.buffer, r.Bytes...)
 	}
 	s.processTLSBuffer()
+	s.notePartialClientHello()
 }
 
 // ReassemblyComplete is called when the TCP stream is complete (FIN/RST). The
@@ -491,6 +511,7 @@ func (s *TLSStream) ReassemblyComplete() {
 	if state.openStreams > 0 {
 		return
 	}
+	state.settlePartialClientHello()
 	if !state.complete && len(state.handshakeTypes) > 0 && state.protocol != "" {
 		state.complete = true
 		s.factory.emitDiscovery(state, false)
@@ -553,6 +574,12 @@ func (s *TLSStream) emitIfServerFlightDone() {
 	s.factory.mu.Lock()
 	defer s.factory.mu.Unlock()
 	st := s.state
+	// The client's hello precedes the server's on the wire and a connection's
+	// packets are decoded in capture order, so a ClientHello still cut short
+	// here is all of it that was captured.
+	if !st.complete && st.handshakeTypes[0x02] {
+		st.settlePartialClientHello()
+	}
 	if st.complete || st.protocol == "" || !st.handshakeTypes[0x01] || !st.handshakeTypes[0x02] {
 		return
 	}

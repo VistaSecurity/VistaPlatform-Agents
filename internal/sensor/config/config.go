@@ -285,6 +285,14 @@ type CaptureConfig struct {
 	// packets (a TLS 1.2 certificate chain, the tail of a ClientHello that
 	// spans packets). Implies AnyPortHandshakes. Default: false.
 	HandshakePacketsOnly bool `json:"handshake_packets_only"`
+	// RecordPerServerName reports a TLS endpoint once per server name its
+	// clients ask for (the ClientHello's server_name), not once per address
+	// and port: a shared address then yields a record, and under TLS 1.2 a
+	// certificate, for each site behind it, up to 64 names per endpoint in a
+	// dedup period. Default: false, so a managed sensor keeps sending one
+	// record per endpoint, which is what the platform stores; a standalone
+	// capture turns it on.
+	RecordPerServerName bool `json:"record_per_server_name"`
 	// EnableSMB enables SMB signing/encryption detection on TCP port 445. Default: true.
 	EnableSMB bool `json:"enable_smb"`
 	// EnableOpenVPN enables OpenVPN detection on UDP port 1194. Default: true.
@@ -438,6 +446,7 @@ type ConfigFile struct {
 		EnableWireGuard              *bool    `yaml:"enableWireGuard"`
 		AnyPortHandshakes            *bool    `yaml:"anyPortHandshakes"`
 		HandshakePacketsOnly         bool     `yaml:"handshakePacketsOnly"`
+		RecordPerServerName          bool     `yaml:"recordPerServerName"`
 		EnableSMB                    *bool    `yaml:"enableSMB"`
 		EnableOpenVPN                *bool    `yaml:"enableOpenVPN"`
 		EnableKerberos               *bool    `yaml:"enableKerberos"`
@@ -533,6 +542,7 @@ func LoadFromFile(filePath string) (*Config, error) {
 			EnableWireGuard:              cfgFile.Capture.EnableWireGuard == nil || *cfgFile.Capture.EnableWireGuard,
 			AnyPortHandshakes:            cfgFile.Capture.AnyPortHandshakes == nil || *cfgFile.Capture.AnyPortHandshakes,
 			HandshakePacketsOnly:         cfgFile.Capture.HandshakePacketsOnly,
+			RecordPerServerName:          cfgFile.Capture.RecordPerServerName,
 			EnableSMB:                    cfgFile.Capture.EnableSMB == nil || *cfgFile.Capture.EnableSMB,
 			EnableOpenVPN:                cfgFile.Capture.EnableOpenVPN == nil || *cfgFile.Capture.EnableOpenVPN,
 			EnableKerberos:               cfgFile.Capture.EnableKerberos == nil || *cfgFile.Capture.EnableKerberos,
@@ -688,6 +698,9 @@ func mergeEnvVars(cfg *Config) {
 	}
 	if v := os.Getenv("HANDSHAKE_PACKETS_ONLY"); v != "" {
 		cfg.Capture.HandshakePacketsOnly = getBoolEnv("HANDSHAKE_PACKETS_ONLY", false)
+	}
+	if v := os.Getenv("RECORD_PER_SERVER_NAME"); v != "" {
+		cfg.Capture.RecordPerServerName = getBoolEnv("RECORD_PER_SERVER_NAME", false)
 	}
 	if v := os.Getenv("ENABLE_SMB"); v != "" {
 		cfg.Capture.EnableSMB = getBoolEnv("ENABLE_SMB", true)
@@ -917,6 +930,7 @@ func Load() *Config {
 			EnableWireGuard:              getBoolEnv("ENABLE_WIREGUARD", true),
 			AnyPortHandshakes:            getBoolEnv("ANY_PORT_HANDSHAKES", true),
 			HandshakePacketsOnly:         getBoolEnv("HANDSHAKE_PACKETS_ONLY", false),
+			RecordPerServerName:          getBoolEnv("RECORD_PER_SERVER_NAME", false),
 			EnableSMB:                    getBoolEnv("ENABLE_SMB", true),
 			EnableOpenVPN:                getBoolEnv("ENABLE_OPENVPN", true),
 			EnableKerberos:               getBoolEnv("ENABLE_KERBEROS", true),

@@ -65,6 +65,9 @@ const (
 	// KeyHandshakePacketsOnly has the sensor capture only the packets that
 	// begin a handshake, on every port, and none of the traffic that follows.
 	KeyHandshakePacketsOnly Key = "handshake_packets_only"
+	// KeyRecordPerServerName has the sensor report a TLS endpoint once per
+	// server name its clients ask for, not once per address and port.
+	KeyRecordPerServerName Key = "record_per_server_name"
 
 	// Both.
 	KeyLogLevel Key = "log_level"
@@ -376,6 +379,22 @@ var Registry = func() map[Key]Field {
 				"Handshakes are then recognised on any port whatever the setting above says. " +
 				"It still reports the server name, the negotiated version and the cipher suite. What follows the first packets of a handshake is no longer seen passively: " +
 				"most TLS 1.2 certificate chains, which active probing then has to fetch, and the end of a handshake message too large for one packet.",
+		},
+		{
+			// ApplyOnRestart: the name budgets are set up when the capture is
+			// built. Off by default, and a sensor older than the setting sends
+			// one record per endpoint, which is exactly that default.
+			//
+			// A platform offers this only once it can keep a server name
+			// beside an endpoint: several records for one endpoint otherwise
+			// overwrite one another there.
+			Key: KeyRecordPerServerName, Runtimes: []Runtime{RuntimeSensor},
+			Kind: KindBool, Apply: ApplyOnRestart, Default: Bool(false),
+			Label:                  "Record each server name on a shared address",
+			OlderDevicesRunDefault: true,
+			Description: "Report a TLS endpoint once for each server name its clients ask for, not once per address and port, " +
+				"so every site behind a reverse proxy, an ingress controller or a CDN edge is recorded with its own certificate. " +
+				"At most 64 names are recorded for one endpoint in a deduplication period.",
 		},
 		{
 			Key: KeyLogLevel, Runtimes: []Runtime{RuntimeSensor, RuntimeAgent},

@@ -70,7 +70,7 @@ func (r *flightRecorder) Write(b []byte) (int, error) {
 // realTLS12Handshake runs a real crypto/tls handshake (TLS 1.2, so the
 // certificate travels in clear) over an in-memory pipe and returns the bytes
 // each side wrote, in order.
-func realTLS12Handshake(t *testing.T) []chunk {
+func realTLS12Handshake(t *testing.T, serverName string) []chunk {
 	t.Helper()
 	cliConn, srvConn := net.Pipe()
 	var mu sync.Mutex
@@ -78,7 +78,7 @@ func realTLS12Handshake(t *testing.T) []chunk {
 	srv := tls.Server(&flightRecorder{Conn: srvConn, mu: &mu, chunks: &chunks},
 		&tls.Config{Certificates: []tls.Certificate{testServerCert(t)}, MaxVersion: tls.VersionTLS12})
 	cli := tls.Client(&flightRecorder{Conn: cliConn, mu: &mu, fromCli: true, chunks: &chunks},
-		&tls.Config{ServerName: "svc.example.test", InsecureSkipVerify: true, MaxVersion: tls.VersionTLS12}) //nolint:gosec // a test handshake against its own certificate
+		&tls.Config{ServerName: serverName, InsecureSkipVerify: true, MaxVersion: tls.VersionTLS12}) //nolint:gosec // a test handshake against its own certificate
 	errs := make(chan error, 1)
 	go func() { errs <- srv.Handshake() }()
 	if err := cli.Handshake(); err != nil {
@@ -96,10 +96,10 @@ func realTLS12Handshake(t *testing.T) []chunk {
 
 // writeHandshakePcap writes one TCP connection per server carrying the
 // recorded handshake, from a client in a private test range. A server is an
-// address, on port 443, or "address:port".
+// address, on port 443, or "address:port"; "/name" after either is the server
+// name the client asks for.
 func writeHandshakePcap(t *testing.T, servers ...string) string {
 	t.Helper()
-	chunks := realTLS12Handshake(t)
 	path := filepath.Join(t.TempDir(), "handshake.pcap")
 	f, err := os.Create(path)
 	if err != nil {
@@ -111,8 +111,15 @@ func writeHandshakePcap(t *testing.T, servers ...string) string {
 		t.Fatal(err)
 	}
 	ts := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
-	const client, clientPort = "10.0.0.10", 50000
+	const client = "10.0.0.10"
+	clientPort := 50000
 	for _, server := range servers {
+		clientPort++
+		serverName := "svc.example.test"
+		if at, name, named := strings.Cut(server, "/"); named {
+			server, serverName = at, name
+		}
+		chunks := realTLS12Handshake(t, serverName)
 		serverPort := 443
 		if host, port, err := net.SplitHostPort(server); err == nil {
 			server = host
@@ -426,9 +433,49 @@ func TestStandaloneCaptureRecognisesTLSOnAnUnlistedPort(t *testing.T) {
 	}
 }
 
+// Two sites behind one address and port are two records, each with its own
+// name; --one-record-per-endpoint writes the endpoint once.
+func TestStandaloneCaptureWritesARecordPerServerName(t *testing.T) {
+	pcap := writeHandshakePcap(t, "10.0.0.20/shop.example.test", "10.0.0.20/pay.example.test", "10.0.0.20/shop.example.test")
+	names := func(args ...string) []string {
+		t.Helper()
+		out := filepath.Join(t.TempDir(), "out.jsonl")
+		code, _, stderr := runCmd(t, standaloneEnv{}, append([]string{"capture", "--pcap", pcap, "--out", out}, args...)...)
+		if code != 0 {
+			t.Fatalf("%v: exit %d; stderr:\n%s", args, code, stderr)
+		}
+		data, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var seen []string
+		for _, r := range records(t, data) {
+			if r.Kind != "passive_observation" {
+				continue
+			}
+			var d passiveData
+			if err := json.Unmarshal(r.Data, &d); err != nil {
+				t.Fatal(err)
+			}
+			if d.Protocol == "TLS" && d.DestIP == "10.0.0.20" && d.Port == 443 {
+				name, _ := d.RawMetadata["sni"].(string)
+				seen = append(seen, name)
+			}
+		}
+		sort.Strings(seen)
+		return seen
+	}
+	if got := names(); strings.Join(got, ",") != "pay.example.test,shop.example.test" {
+		t.Errorf("default: server names %v, want pay and shop once each", got)
+	}
+	if got := names("--one-record-per-endpoint"); len(got) != 1 {
+		t.Errorf("--one-record-per-endpoint: %d records %v, want 1", len(got), got)
+	}
+}
+
 func TestStandaloneHelpListsEveryFlagAndSaysNoPlatform(t *testing.T) {
 	for cmd, flags := range map[string][]string{
-		"capture": {"-pcap", "-interface", "-duration", "-known-ports-only", "-handshake-packets-only", "-out", "-format", "-quiet"},
+		"capture": {"-pcap", "-interface", "-duration", "-known-ports-only", "-handshake-packets-only", "-one-record-per-endpoint", "-out", "-format", "-quiet"},
 		"scan":    {"-target", "-targets-file", "-depth", "-pace", "-allow-public", "-timeout", "-out", "-format", "-quiet"},
 	} {
 		code, _, stderr := runCmd(t, standaloneEnv{}, cmd, "--help")

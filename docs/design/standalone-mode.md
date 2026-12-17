@@ -69,6 +69,11 @@ and the same host-observation traffic (ARP, DHCP, mDNS, NetBIOS, LLDP, CDP).
   handshake, on every port: far less traffic is read, and what follows the
   hellos in later packets (a TLS 1.2 certificate chain) is not seen. A capture
   file is always read whole, so that flag is refused with `--pcap`.
+- A TLS endpoint is written once per server name its clients asked for, up to
+  64 names for one endpoint, because the question a standalone run answers is
+  "what is served here". The managed sensor sends one record per address and
+  port until the platform can store a name beside an endpoint;
+  `--one-record-per-endpoint` gives that shape.
 
 ### `crypto-sensor scan`
 

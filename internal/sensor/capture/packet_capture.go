@@ -132,6 +132,9 @@ func newPacketCapture(cfg *config.Config, discoveryBuffer int) *PacketCapture {
 	extraPorts := newExtraTLSPorts(cfg.Capture.ExtraPortsToMonitor)
 
 	streamFactory := NewTLSStreamFactory(discoveries, cfg.SensorID, connCache, cfg.Capture.EnableSTARTTLS, starttlsPorts, extraPorts)
+	if cfg.Capture.RecordPerServerName {
+		streamFactory.enableServerNames(dedupTTL)
+	}
 	var anyPort *anyPortFlows
 	if anyPortEnabled(cfg) {
 		anyPort = newAnyPortFlows()
