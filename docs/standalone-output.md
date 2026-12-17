@@ -86,8 +86,29 @@ Common `raw_metadata` keys for TLS: `sni`, `sni_server_name`, `alpn_protocols`,
 `handshake_types`, `key_exchange_algorithm`, `key_exchange_group_raw`,
 `key_exchange_key_size`, `ja3_hash`, `ja4_fingerprint`, and `certificates`
 when the server's certificate crossed the wire in clear text (TLS 1.2 and
-earlier; TLS 1.3 encrypts it). SSH adds the algorithms each side offered and
-chose. A host observation carries its payload under
+earlier; TLS 1.3 encrypts it). A connection that began in plaintext and
+upgraded (SMTP, IMAP, POP3, FTP, XMPP, LDAP, PostgreSQL, MySQL) is a TLS record
+with `starttls_detected`, `starttls_protocol` and `starttls_port`, and carries
+the same keys.
+
+SSH: `ssh_banner` is the SERVER's identification string and is absent when the
+capture never saw the server speak; the client's is `ssh_client_banner`. The
+lists each side offered are `ssh_kex_algorithms_client`,
+`ssh_kex_algorithms_server`, `ssh_host_key_algs_server`,
+`ssh_encryption_algs_c2s_server` and their siblings. When both sides' lists
+were seen, what the connection settled on is in `ssh_kex_algorithm`,
+`ssh_host_key_algorithm`, `ssh_encryption_alg_c2s`, `ssh_encryption_alg_s2c`,
+`ssh_mac_alg_c2s` and `ssh_mac_alg_s2c` (the first name on the client's list
+that the server also offers), and `cipher_suite` holds the client-to-server
+cipher.
+
+SMB: `smb_dialect`, `signing_enabled`, `signing_required`,
+`encryption_supported` and, for SMB 3.1.1, `encryption_ciphers`, all read from
+the server's negotiate response. Kerberos: `kerberos_message_type` and the
+encryption types the message names; a reply (`AS-REP`, `TGS-REP`) names the one
+the KDC chose.
+
+A host observation carries its payload under
 `raw_metadata.host_observation` (addresses, MAC, names, and the LLDP/CDP
 neighbour fields).
 

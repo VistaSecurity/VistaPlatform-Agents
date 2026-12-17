@@ -29,13 +29,15 @@ func TestStopDrainsTheWorkerQueueBeforeClosingDiscoveries(t *testing.T) {
 		cfg.Capture.EnableWireGuard = true
 		cfg.Capture.DedupTTLMinutes = 1
 		pc := NewPacketCapture(cfg)
-		if cap(pc.workers) < packets || cap(pc.discoveries) < packets {
-			t.Fatalf("buffers too small for the test: workers %d, discoveries %d", cap(pc.workers), cap(pc.discoveries))
+		if cap(pc.lanes[0]) < packets || cap(pc.discoveries) < packets {
+			t.Fatalf("buffers too small for the test: a worker's queue %d, discoveries %d", cap(pc.lanes[0]), cap(pc.discoveries))
 		}
 		for _, p := range pkts {
-			pc.workers <- capturedPacket{pkt: p, iface: "eth0"}
+			if !pc.enqueue(p, "eth0") {
+				t.Fatal("a packet was dropped before any worker ran")
+			}
 		}
-		pc.startWorkers(4)
+		pc.startWorkers()
 		pc.Stop()
 
 		got := 0
