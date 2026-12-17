@@ -60,6 +60,15 @@ enforced whatever else an answer carries.
   schema and the decoder together and regenerate the goldens
   (`go test ./internal/sensor/capture/ -run TestPassiveRecords -update`); the
   diff of the goldens is the change the platform has to be checked against.
+- **An endpoint can be reported twice in a dedup window, the second time
+  complete.** A sensor reports a passive TLS or SSH endpoint once per window
+  (per server name where `capture.recordPerServerName` is on). When that
+  record was incomplete (no certificate chain below TLS 1.3, a ClientHello cut
+  short, one side of an SSH key exchange) and a later connection is read
+  whole, the sensor sends one more record for the same endpoint, with the same
+  keys and more of them present. The two may describe different client
+  connections. A platform merges them as it merges any two records of an
+  endpoint: a key the second record lacks is not a retraction of the first.
 - **A Kubernetes inventory carries no credentials.** A `kubernetes_inventory`
   job (capability `kubernetes_inventory_v1`, offered only by a device agent
   running in a cluster) describes the cluster the agent runs in through the

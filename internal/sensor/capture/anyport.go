@@ -225,6 +225,10 @@ type anyPortVerdict struct {
 	// this direction: it was never shown the SYN, so it must be told where the
 	// byte stream starts (see primeAssembler).
 	prime bool
+	// primeReverse is set with prime on the segment a flow is first
+	// recognised by, when it acknowledges the other side: the assembler is
+	// told where the OTHER direction starts too (see primeAssemblerReverse).
+	primeReverse bool
 }
 
 // classify names the decoder for a TCP segment whose ports no table claims.
@@ -279,9 +283,12 @@ func (a *anyPortFlows) classify(netFlow gopacket.Flow, tcp *layers.TCP, at time.
 	}
 	f := &anyPortFlow{protocol: proto, lastSeen: at}
 	f.primed[dir] = true
+	// The segment acknowledges the other side's bytes, so it says where that
+	// direction continues: both directions are opened now.
+	f.primed[1-dir] = tcp.ACK
 	a.flows[key] = f
 	a.learned[proto]++
-	return anyPortVerdict{protocol: proto, fromServer: dir == 1, prime: true}
+	return anyPortVerdict{protocol: proto, fromServer: dir == 1, prime: true, primeReverse: tcp.ACK}
 }
 
 // follow is classify for a segment of a flow already known.
@@ -378,6 +385,33 @@ func primeAssembler(a *tcpassembly.Assembler, netFlow gopacket.Flow, tcp *layers
 	syn.Seq = tcp.Seq - 1
 	syn.Payload = nil
 	a.AssembleWithTimestamp(netFlow, &syn, at)
+}
+
+// primeAssemblerReverse opens the OTHER direction of a connection recognised
+// by content, from the acknowledgement number of the segment that named it:
+// the next byte that side sends is the one this segment says it is waiting
+// for.
+//
+// Without it the other direction did not exist until its first payload
+// arrived. A client that closed before the server answered was then the
+// connection's only direction, the record was written when it closed, and the
+// server's hello made a second record of its own. A connection on a listed
+// port never had that problem, because both of its directions are opened by
+// the SYN and the SYN-ACK.
+func primeAssemblerReverse(a *tcpassembly.Assembler, netFlow gopacket.Flow, tcp *layers.TCP, at time.Time) {
+	// A TCP header decoded from bytes, so that it carries the ports its
+	// transport flow is built from.
+	hdr := make([]byte, 20)
+	binary.BigEndian.PutUint16(hdr[0:], uint16(tcp.DstPort))
+	binary.BigEndian.PutUint16(hdr[2:], uint16(tcp.SrcPort))
+	binary.BigEndian.PutUint32(hdr[4:], tcp.Ack-1)
+	hdr[12] = 5 << 4 // data offset: 20 bytes
+	hdr[13] = 0x02   // SYN
+	var syn layers.TCP
+	if err := syn.DecodeFromBytes(hdr, gopacket.NilDecodeFeedback); err != nil {
+		return
+	}
+	a.AssembleWithTimestamp(netFlow.Reverse(), &syn, at)
 }
 
 // anyPortBPFTerms are the capture-filter terms that admit the start of a
