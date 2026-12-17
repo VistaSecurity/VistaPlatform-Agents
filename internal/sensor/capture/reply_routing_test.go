@@ -496,3 +496,42 @@ func TestKerberosRepliesAreRecordedAgainstTheKDC(t *testing.T) {
 		t.Errorf("TCP: record is %v %s -> %s:%d, want TGS-REP %s -> %s:88", d.RawMetadata["kerberos_message_type"], d.SourceIP, d.DestIP, d.Port, bidiClientIP, bidiServerIP)
 	}
 }
+
+// ldapStartTLSRequest is the ExtendedRequest a client sends to begin StartTLS
+// (RFC 4511 section 4.14): message 1, [APPLICATION 23], requestName [0].
+func ldapStartTLSRequest() []byte {
+	oid := []byte("1.3.6.1.4.1.1466.20037")
+	ext := append([]byte{0x80, byte(len(oid))}, oid...)
+	op := append([]byte{0x77, byte(len(ext))}, ext...)
+	body := append([]byte{0x02, 0x01, 0x01}, op...)
+	return append([]byte{0x30, byte(len(body))}, body...)
+}
+
+// LDAP StartTLS: the request carries the operation's OID as text. The server's
+// ExtendedResponse need not repeat it, so its direction follows the client's.
+func TestSTARTTLSOnLDAPIsDetected(t *testing.T) {
+	// ExtendedResponse, resultCode success, no responseName.
+	response := []byte{0x30, 0x0c, 0x02, 0x01, 0x01, 0x78, 0x07, 0x0a, 0x01, 0x00, 0x04, 0x00, 0x04, 0x00}
+	_, got := starttlsExchange(t, 389,
+		starttlsStep{false, ldapStartTLSRequest()},
+		starttlsStep{true, response},
+		starttlsStep{false, clientHelloRecord()},
+		starttlsStep{true, tls13ServerFlight()},
+	)
+	if len(got) != 1 {
+		t.Fatalf("got %d discoveries, want exactly 1", len(got))
+	}
+	d := got[0]
+	if d.DestIP != bidiServerIP || d.Port != 389 || d.RawMetadata["starttls_protocol"] != "LDAP" {
+		t.Errorf("record is %s:%d (%v), want %s:389 (LDAP)", d.DestIP, d.Port, d.RawMetadata["starttls_protocol"], bidiServerIP)
+	}
+	if d.Version != "TLS 1.3" || d.CipherSuite != "TLS_AES_128_GCM_SHA256" {
+		t.Errorf("version=%q cipher=%q, want TLS 1.3 and TLS_AES_128_GCM_SHA256", d.Version, d.CipherSuite)
+	}
+
+	// An LDAP bind that never asks for StartTLS is not one.
+	bind := []byte{0x30, 0x0c, 0x02, 0x01, 0x01, 0x60, 0x07, 0x02, 0x01, 0x03, 0x04, 0x00, 0x80, 0x00}
+	if detected, _ := protocolForPort(389).Detect(append(bind, clientHelloRecord()...)); detected {
+		t.Errorf("an LDAP stream without the StartTLS request was detected as an upgrade")
+	}
+}
