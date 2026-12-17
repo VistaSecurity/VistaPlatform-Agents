@@ -1,0 +1,251 @@
+{
+  "batch_id": "5d0c1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f",
+  "count": 5,
+  "discoveries": [
+    {
+      "cipher_suite": "",
+      "confidence": 0.9,
+      "created_at": "2026-01-02T03:04:05Z",
+      "dest_ip": "203.0.113.5",
+      "discovery_method": "passive",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "key_size": 0,
+      "port": 445,
+      "protocol": "SMB",
+      "raw_metadata": {
+        "encryption_supported": true,
+        "interface": "eth0",
+        "signing_enabled": true,
+        "signing_required": true,
+        "smb_dialect": "SMB 3.1.1",
+        "smb_dialect_revision": 785
+      },
+      "sensor_id": "3f2b8c1e-9a7d-4e65-b0c4-2d1e8f7a6b59",
+      "session_id": "00000000-0000-4000-8000-000000000002",
+      "source_ip": "192.0.2.10",
+      "timestamp": "2026-01-02T03:04:05Z",
+      "version": "SMB 3.1.1"
+    },
+    {
+      "cipher_suite": "aes256-gcm@openssh.com",
+      "confidence": 0.9,
+      "created_at": "2026-01-02T03:04:05Z",
+      "dest_ip": "203.0.113.5",
+      "discovery_method": "passive",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "key_size": 0,
+      "port": 22,
+      "protocol": "SSH",
+      "raw_metadata": {
+        "reassembled": true,
+        "session_id": "00000000-0000-4000-8000-000000000002",
+        "ssh_banner": "SSH-2.0-OpenSSH_8.2p1 Ubuntu-4ubuntu0.11",
+        "ssh_client_banner": "SSH-2.0-OpenSSH_9.9",
+        "ssh_compression_algs": [
+          "none"
+        ],
+        "ssh_encryption_alg_c2s": "aes256-gcm@openssh.com",
+        "ssh_encryption_alg_s2c": "aes256-gcm@openssh.com",
+        "ssh_encryption_algs_c2s_client": [
+          "chacha20-poly1305@openssh.com",
+          "aes256-gcm@openssh.com"
+        ],
+        "ssh_encryption_algs_c2s_server": [
+          "aes256-gcm@openssh.com",
+          "aes128-ctr"
+        ],
+        "ssh_encryption_algs_s2c_server": [
+          "aes128-ctr",
+          "aes256-gcm@openssh.com"
+        ],
+        "ssh_host_key_algorithm": "rsa-sha2-512",
+        "ssh_host_key_algs_server": [
+          "rsa-sha2-512",
+          "rsa-sha2-256"
+        ],
+        "ssh_kex_algorithm": "curve25519-sha256",
+        "ssh_kex_algorithms_client": [
+          "mlkem768x25519-sha256",
+          "curve25519-sha256",
+          "diffie-hellman-group14-sha256"
+        ],
+        "ssh_kex_algorithms_server": [
+          "diffie-hellman-group14-sha256",
+          "curve25519-sha256"
+        ],
+        "ssh_mac_alg_c2s": "hmac-sha2-256",
+        "ssh_mac_alg_s2c": "hmac-sha2-256",
+        "ssh_mac_algs_c2s_client": [
+          "hmac-sha2-512",
+          "hmac-sha2-256"
+        ],
+        "ssh_mac_algs_c2s_server": [
+          "hmac-sha2-256"
+        ],
+        "ssh_mac_algs_s2c_server": [
+          "hmac-sha2-256"
+        ]
+      },
+      "sensor_id": "3f2b8c1e-9a7d-4e65-b0c4-2d1e8f7a6b59",
+      "session_id": "00000000-0000-4000-8000-000000000002",
+      "source_ip": "192.0.2.10",
+      "timestamp": "2026-01-02T03:04:05Z",
+      "version": ""
+    },
+    {
+      "cipher_suite": "TLS_AES_128_GCM_SHA256",
+      "confidence": 0.9,
+      "created_at": "2026-01-02T03:04:05Z",
+      "dest_ip": "203.0.113.5",
+      "discovery_method": "passive",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "key_size": 0,
+      "port": 25,
+      "protocol": "TLS",
+      "raw_metadata": {
+        "alpn": "h2",
+        "alpn_protocols": [
+          "h2",
+          "http/1.1"
+        ],
+        "alpn_source": "client_offered",
+        "client_max_offered_version": "TLS 1.3",
+        "handshake_types": [
+          "ClientHello",
+          "ServerHello"
+        ],
+        "ja3_hash": "eda13c0e5c3577d05b6e827d4877e188",
+        "ja4_fingerprint": "t12d0201h2_c1929292aa6b_b9a491fefe05",
+        "ot_security": {
+          "direction": "server_to_client",
+          "observation_scope": "selected_suite_capability",
+          "observed_at": "2026-01-02T03:04:05Z",
+          "ot_confidentiality_capability": "non_null",
+          "ot_confidentiality_evidence": "protected_capability",
+          "ot_confidentiality_state": "unknown",
+          "ot_message_authentication_state": "unknown",
+          "parser_status": "complete",
+          "schema": "vista.ot-security-observation/v1"
+        },
+        "reassembled": true,
+        "session_id": "00000000-0000-4000-8000-000000000002",
+        "sni": "mail.example.test",
+        "sni_server_name": "mail.example.test",
+        "starttls_detected": true,
+        "starttls_port": 25,
+        "starttls_protocol": "SMTP",
+        "supported_ciphers": [
+          "TLS_AES_128_GCM_SHA256",
+          "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+        ]
+      },
+      "sensor_id": "3f2b8c1e-9a7d-4e65-b0c4-2d1e8f7a6b59",
+      "session_id": "00000000-0000-4000-8000-000000000002",
+      "source_ip": "192.0.2.10",
+      "timestamp": "2026-01-02T03:04:05Z",
+      "version": "TLS 1.3"
+    },
+    {
+      "cipher_suite": "TLS_AES_128_GCM_SHA256",
+      "confidence": 0.9,
+      "created_at": "2026-01-02T03:04:05Z",
+      "dest_ip": "203.0.113.5",
+      "discovery_method": "passive",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "key_size": 0,
+      "port": 443,
+      "protocol": "TLS",
+      "raw_metadata": {
+        "alpn": "h2",
+        "alpn_protocols": [
+          "h2",
+          "http/1.1"
+        ],
+        "alpn_source": "client_offered",
+        "client_hello_truncated": true,
+        "client_max_offered_version": "TLS 1.3",
+        "handshake_types": [
+          "ClientHello",
+          "ServerHello"
+        ],
+        "ot_security": {
+          "direction": "server_to_client",
+          "observation_scope": "selected_suite_capability",
+          "observed_at": "2026-01-02T03:04:05Z",
+          "ot_confidentiality_capability": "non_null",
+          "ot_confidentiality_evidence": "protected_capability",
+          "ot_confidentiality_state": "unknown",
+          "ot_message_authentication_state": "unknown",
+          "parser_status": "complete",
+          "schema": "vista.ot-security-observation/v1"
+        },
+        "reassembled": true,
+        "session_id": "00000000-0000-4000-8000-000000000002",
+        "sni": "big.example.test",
+        "sni_server_name": "big.example.test",
+        "supported_ciphers": [
+          "TLS_AES_128_GCM_SHA256",
+          "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+        ]
+      },
+      "sensor_id": "3f2b8c1e-9a7d-4e65-b0c4-2d1e8f7a6b59",
+      "session_id": "00000000-0000-4000-8000-000000000002",
+      "source_ip": "192.0.2.10",
+      "timestamp": "2026-01-02T03:04:05Z",
+      "version": "TLS 1.3"
+    },
+    {
+      "cipher_suite": "TLS_AES_128_GCM_SHA256",
+      "confidence": 0.9,
+      "created_at": "2026-01-02T03:04:05Z",
+      "dest_ip": "203.0.113.5",
+      "discovery_method": "passive",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "key_size": 0,
+      "port": 6443,
+      "protocol": "TLS",
+      "raw_metadata": {
+        "alpn": "h2",
+        "alpn_protocols": [
+          "h2",
+          "http/1.1"
+        ],
+        "alpn_source": "client_offered",
+        "client_max_offered_version": "TLS 1.3",
+        "handshake_types": [
+          "ClientHello",
+          "ServerHello"
+        ],
+        "identified_by": "handshake",
+        "ja3_hash": "eda13c0e5c3577d05b6e827d4877e188",
+        "ja4_fingerprint": "t12d0201h2_c1929292aa6b_b9a491fefe05",
+        "ot_security": {
+          "direction": "server_to_client",
+          "observation_scope": "selected_suite_capability",
+          "observed_at": "2026-01-02T03:04:05Z",
+          "ot_confidentiality_capability": "non_null",
+          "ot_confidentiality_evidence": "protected_capability",
+          "ot_confidentiality_state": "unknown",
+          "ot_message_authentication_state": "unknown",
+          "parser_status": "complete",
+          "schema": "vista.ot-security-observation/v1"
+        },
+        "reassembled": true,
+        "session_id": "00000000-0000-4000-8000-000000000002",
+        "sni": "api.example.test",
+        "sni_server_name": "api.example.test",
+        "supported_ciphers": [
+          "TLS_AES_128_GCM_SHA256",
+          "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+        ]
+      },
+      "sensor_id": "3f2b8c1e-9a7d-4e65-b0c4-2d1e8f7a6b59",
+      "session_id": "00000000-0000-4000-8000-000000000002",
+      "source_ip": "192.0.2.10",
+      "timestamp": "2026-01-02T03:04:05Z",
+      "version": "TLS 1.3"
+    }
+  ],
+  "sensor_id": "3f2b8c1e-9a7d-4e65-b0c4-2d1e8f7a6b59",
+  "timestamp": "2026-01-02T03:04:05Z"
+}

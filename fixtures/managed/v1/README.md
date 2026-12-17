@@ -15,4 +15,11 @@ UUIDs. PEM blocks here are placeholders, not certificates or keys; the tests
 that need real ones generate them at run time. Nothing here was captured from a
 network.
 
+`discovery-batch/valid-passive-records.json` is not written by hand: the
+sensor's capture tests produce it from synthetic packets, with the records of
+[`../../discovery-shapes/records/`](../../discovery-shapes/records/), and fail
+when it differs from what the decoders write
+(`go test ./internal/sensor/capture/ -run TestPassiveRecords -update`
+regenerates it).
+
 See [`docs/managed-protocol.md`](../../../docs/managed-protocol.md).

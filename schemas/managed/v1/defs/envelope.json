@@ -114,7 +114,7 @@
         "null"
       ],
       "additionalProperties": true,
-      "description": "The collector's own metadata. Open by design; the keys the platform reads are typed here.",
+      "description": "The collector's own metadata. Open by design: a key that is not named here is allowed. The keys the platform reads are typed here, and so is every key a passive TLS, SSH or SMB record carries (the record shapes are in fixtures/discovery-shapes/records/). A key is present only when the collector saw the thing it names: absent means not seen, never a negative.",
       "properties": {
         "certificates": {
           "type": "array",
@@ -145,6 +145,223 @@
         },
         "mtls_detected": {
           "type": "boolean"
+        },
+        "identified_by": {
+          "type": "string",
+          "description": "How the protocol was recognised when no port table names the port: \"handshake\" (by the first bytes of the handshake). Absent when the port table classified the connection."
+        },
+        "interface": {
+          "type": "string",
+          "description": "The capture interface the observation came from."
+        },
+        "session_id": {
+          "type": "string",
+          "description": "The capture's identifier for the reassembled TCP connection."
+        },
+        "reassembled": {
+          "type": "boolean",
+          "description": "The record was read from a reassembled TCP stream."
+        },
+        "service_hint": {
+          "type": "string",
+          "description": "A service the port implies, for example \"dns-over-tls\" on 853."
+        },
+        "sni": {
+          "type": "string",
+          "description": "TLS: the server name the client asked for (server_name extension). The first-class key."
+        },
+        "sni_server_name": {
+          "type": "string",
+          "description": "TLS and QUIC: the same name under its older key, kept for existing readers."
+        },
+        "alpn_protocols": {
+          "$ref": "#/$defs/names",
+          "description": "TLS: the application protocols the client offered, in its order."
+        },
+        "alpn": {
+          "type": "string",
+          "description": "TLS: the application protocol in use: the server's choice when seen, otherwise the client's first offer (alpn_source says which)."
+        },
+        "alpn_source": {
+          "type": "string",
+          "description": "\"server_selected\" or \"client_offered\"."
+        },
+        "supported_ciphers": {
+          "$ref": "#/$defs/names",
+          "description": "TLS: the cipher suites the client offered, by name, in its order. An offer, not what was negotiated: that is the record's cipher_suite."
+        },
+        "client_max_offered_version": {
+          "type": "string",
+          "description": "TLS: the highest version the client offered. Not the negotiated version: that is the record's version."
+        },
+        "client_hello_truncated": {
+          "type": "boolean",
+          "description": "TLS: only the beginning of the ClientHello was captured. The client's fields on this record are the ones complete in the captured bytes, and there is no ja3_hash or ja4_fingerprint."
+        },
+        "ja3_hash": {
+          "type": "string",
+          "description": "TLS: JA3 fingerprint of the ClientHello."
+        },
+        "ja4_fingerprint": {
+          "type": "string",
+          "description": "TLS: JA4 fingerprint of the ClientHello."
+        },
+        "handshake_types": {
+          "$ref": "#/$defs/names",
+          "description": "TLS: the handshake messages read in clear on this connection, for example ClientHello, ServerHello, Certificate."
+        },
+        "key_exchange_algorithm": {
+          "type": "string",
+          "description": "The key exchange: a catalogue code for a named group when the handshake showed one, otherwise the cipher suite's key exchange label."
+        },
+        "key_exchange_group_raw": {
+          "type": "integer",
+          "description": "TLS: the IANA number of the group the server selected."
+        },
+        "key_exchange_key_size": {
+          "type": "integer",
+          "description": "The key exchange's size in bits, when the handshake showed it."
+        },
+        "cert_validation_status": {
+          "type": "string",
+          "description": "TLS: the outcome of validating the chain that crossed the wire."
+        },
+        "cert_validation_error": {
+          "type": "string",
+          "description": "TLS: why validation failed, when it did."
+        },
+        "cert_incomplete_chain": {
+          "type": "boolean",
+          "description": "TLS: the server did not send the intermediates its leaf needs."
+        },
+        "cert_sct_source": {
+          "type": "string",
+          "description": "TLS: where signed certificate timestamps were found."
+        },
+        "client_certificates": {
+          "type": "array",
+          "items": {
+            "$ref": "certificate.json"
+          },
+          "description": "TLS 1.2 mutual TLS: the client's chain, in the single certificate format."
+        },
+        "server_requests_client_cert": {
+          "type": "boolean",
+          "description": "TLS: the server sent a CertificateRequest."
+        },
+        "ot_security": {
+          "type": "object",
+          "description": "What the observation says about an industrial protocol's transport security."
+        },
+        "starttls_detected": {
+          "type": "boolean",
+          "description": "TLS: the connection began in plaintext and upgraded. The record's protocol is TLS and its other keys are those of any TLS record."
+        },
+        "starttls_protocol": {
+          "type": "string",
+          "description": "The plaintext protocol that upgraded, as the sensor names it: SMTP, IMAP, POP3, FTP, XMPP, LDAP, PostgreSQL, MySQL."
+        },
+        "starttls_port": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "The port the upgrade happened on."
+        },
+        "ssh_banner": {
+          "type": "string",
+          "description": "SSH: the SERVER's identification string (RFC 4253 section 4.2). Never the client's."
+        },
+        "ssh_client_banner": {
+          "type": "string",
+          "description": "SSH: the client's identification string, when a passive capture saw it."
+        },
+        "ssh_kex_algorithms_server": {
+          "$ref": "#/$defs/names",
+          "description": "SSH: the key exchange methods the server offers."
+        },
+        "ssh_host_key_algs_server": {
+          "$ref": "#/$defs/names",
+          "description": "SSH: the host key algorithms the server offers."
+        },
+        "ssh_encryption_algs_c2s_server": {
+          "$ref": "#/$defs/names",
+          "description": "SSH: the ciphers the server accepts from the client."
+        },
+        "ssh_encryption_algs_s2c_server": {
+          "$ref": "#/$defs/names",
+          "description": "SSH: the ciphers the server offers toward the client."
+        },
+        "ssh_mac_algs_c2s_server": {
+          "$ref": "#/$defs/names",
+          "description": "SSH: the MACs the server accepts from the client."
+        },
+        "ssh_mac_algs_s2c_server": {
+          "$ref": "#/$defs/names",
+          "description": "SSH: the MACs the server offers toward the client."
+        },
+        "ssh_compression_algs": {
+          "$ref": "#/$defs/names",
+          "description": "SSH: the compression methods the server offers."
+        },
+        "ssh_kex_algorithms_client": {
+          "$ref": "#/$defs/names",
+          "description": "SSH: the key exchange methods a client offered this server. A client's preference, not the server's posture."
+        },
+        "ssh_encryption_algs_c2s_client": {
+          "$ref": "#/$defs/names",
+          "description": "SSH: the ciphers a client offered this server."
+        },
+        "ssh_mac_algs_c2s_client": {
+          "$ref": "#/$defs/names",
+          "description": "SSH: the MACs a client offered this server."
+        },
+        "ssh_kex_algorithm": {
+          "type": "string",
+          "description": "SSH: the key exchange method negotiated: the first on the client's list that the server also offers (RFC 4253 section 7.1). Present only when both sides' lists were seen."
+        },
+        "ssh_host_key_algorithm": {
+          "type": "string",
+          "description": "SSH: the host key algorithm negotiated."
+        },
+        "ssh_encryption_alg_c2s": {
+          "type": "string",
+          "description": "SSH: the cipher negotiated, client to server. Also the record's cipher_suite."
+        },
+        "ssh_encryption_alg_s2c": {
+          "type": "string",
+          "description": "SSH: the cipher negotiated, server to client."
+        },
+        "ssh_mac_alg_c2s": {
+          "type": "string",
+          "description": "SSH: the MAC negotiated, client to server."
+        },
+        "ssh_mac_alg_s2c": {
+          "type": "string",
+          "description": "SSH: the MAC negotiated, server to client."
+        },
+        "smb_dialect": {
+          "type": "string",
+          "description": "SMB: the dialect the server chose, for example \"SMB 3.1.1\". Also the record's version."
+        },
+        "smb_dialect_revision": {
+          "type": "integer",
+          "description": "SMB: the dialect's revision number (0x0311 is 785)."
+        },
+        "signing_enabled": {
+          "type": "boolean",
+          "description": "SMB: the server supports message signing."
+        },
+        "signing_required": {
+          "type": "boolean",
+          "description": "SMB: the server requires message signing."
+        },
+        "encryption_supported": {
+          "type": "boolean",
+          "description": "SMB: the server supports encryption."
+        },
+        "encryption_ciphers": {
+          "$ref": "#/$defs/names",
+          "description": "SMB 3.1.1: the ciphers in the server's negotiate context."
         }
       },
       "not": {
@@ -161,6 +378,16 @@
           }
         ]
       }
+    },
+    "names": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "A list of names in the order they were seen on the wire."
     }
   }
 }

@@ -115,6 +115,8 @@ func TestTheSchemasCarryTheProtocolRules(t *testing.T) {
 		{"registration.response", "invalid-missing-agent-secret", "enrollment always issues the agent secret"},
 		{"discovery-job.payload", "invalid-legacy-shape", "the scan plan is the only job shape"},
 		{"discovery-batch", "invalid-private-key-in-certificate", "collect posture, never key material"},
+		{"discovery-batch", "invalid-name-list-as-text", "an offered-algorithm list travels as a list of names, not as text"},
+		{"discovery-batch", "invalid-two-ssh-banners", "ssh_banner is one string: the server's"},
 		{"error", "invalid-426-without-supported", "a 426 says what the platform supports"},
 	} {
 		data, err := os.ReadFile(repo.Path(t, filepath.FromSlash(FixtureDir), c.message, c.fixture+".json"))
@@ -149,6 +151,78 @@ func TestTheDiscoveryShapeGoldenIsAValidEnvelopeMetadata(t *testing.T) {
 	}
 	if err := sch.Validate(v); err != nil {
 		t.Fatalf("the passive capture golden is not a valid raw_metadata: %v", err)
+	}
+}
+
+// The record goldens the sensor's capture tests produce are whole discoveries,
+// so each must be a valid envelope, and a passive TLS, SSH or SMB record may
+// carry no metadata key the schema does not name. The capture package checks
+// the same of what the decoders write; this holds the files themselves, so an
+// edit to a golden or to the schema fails here too.
+func TestTheRecordGoldensAreValidEnvelopesWithOnlyNamedKeys(t *testing.T) {
+	set, err := Shared()
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := set.CompileDef("defs/envelope.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	schemaText, err := os.ReadFile(repo.Path(t, filepath.FromSlash(Dir), "defs", "envelope.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Defs struct {
+			RawMetadata struct {
+				Properties map[string]json.RawMessage `json:"properties"`
+			} `json:"raw_metadata"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(schemaText, &schema); err != nil {
+		t.Fatal(err)
+	}
+	named := schema.Defs.RawMetadata.Properties
+	if len(named) == 0 {
+		t.Fatal("the envelope schema names no raw_metadata keys: the path to them has changed")
+	}
+
+	dir := repo.Path(t, "fixtures", "discovery-shapes", "records")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, e := range entries {
+		if filepath.Ext(e.Name()) != ".json" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var inst any
+		if err := json.Unmarshal(data, &inst); err != nil {
+			t.Fatalf("%s: %v", e.Name(), err)
+		}
+		if err := envelope.Validate(inst); err != nil {
+			t.Errorf("%s is not a valid discovery envelope: %v", e.Name(), err)
+		}
+		var record struct {
+			RawMetadata map[string]json.RawMessage `json:"raw_metadata"`
+		}
+		if err := json.Unmarshal(data, &record); err != nil {
+			t.Fatal(err)
+		}
+		for key := range record.RawMetadata {
+			if _, ok := named[key]; !ok {
+				t.Errorf("%s carries raw_metadata.%s, which defs/envelope.json does not name", e.Name(), key)
+			}
+		}
+		checked++
+	}
+	if checked == 0 {
+		t.Fatalf("no record goldens in %s", dir)
 	}
 }
 
