@@ -168,7 +168,7 @@
         },
         "sni": {
           "type": "string",
-          "description": "TLS: the server name the client asked for (server_name extension). The first-class key."
+          "description": "TLS: the server name the client asked for (server_name extension), as the client wrote it. The first-class key. Absent when the client named no server. Two values are the same server when they are equal after dropping surrounding white space and one trailing dot and lower-casing; see docs/managed-protocol.md."
         },
         "sni_server_name": {
           "type": "string",

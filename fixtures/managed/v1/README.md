@@ -20,6 +20,12 @@ sensor's capture tests produce it from synthetic packets, with the records of
 [`../../discovery-shapes/records/`](../../discovery-shapes/records/), and fail
 when it differs from what the decoders write
 (`go test ./internal/sensor/capture/ -run TestPassiveRecords -update`
-regenerates it).
+regenerates it). Its TLS 1.2 record carries the one real certificate in this
+directory: a self-signed test leaf for `shop.example.test`
+([`../../discovery-shapes/passive-tls-leaf-long-lived.der.b64`](../../discovery-shapes/passive-tls-leaf-long-lived.der.b64)),
+made for these fixtures and valid until 2126 so that what the sensor says
+about it does not change with the date; its key was never kept. The verdict
+recorded for it is the one Linux gives, which is where the pull-request gate
+runs these tests.
 
 See [`docs/managed-protocol.md`](../../../docs/managed-protocol.md).

@@ -1,0 +1,84 @@
+{
+  "cipher_suite": "TLS_RSA_WITH_AES_128_GCM_SHA256",
+  "confidence": 0.95,
+  "created_at": "2026-01-02T03:04:05Z",
+  "dest_ip": "203.0.113.5",
+  "discovery_method": "passive",
+  "id": "00000000-0000-4000-8000-000000000001",
+  "key_size": 0,
+  "port": 443,
+  "protocol": "TLS",
+  "raw_metadata": {
+    "alpn": "h2",
+    "alpn_protocols": [
+      "h2",
+      "http/1.1"
+    ],
+    "alpn_source": "client_offered",
+    "cert_has_sct": false,
+    "cert_incomplete_chain": true,
+    "cert_validation_error": "x509: certificate signed by unknown authority",
+    "cert_validation_status": "untrusted_ca",
+    "certificates": [
+      {
+        "certificate_pem": "-----BEGIN CERTIFICATE-----\nMIIDXjCCAkagAwIBAgIEATUlBjANBgkqhkiG9w0BAQsFADA6MRwwGgYDVQQKExNW\naXN0YSBQbGF0Zm9ybSBUZXN0MRowGAYDVQQDExFzaG9wLmV4YW1wbGUudGVzdDAg\nFw0yNjAxMDIwMzA0MDVaGA8yMTI2MDEwMjAzMDQwNVowOjEcMBoGA1UEChMTVmlz\ndGEgUGxhdGZvcm0gVGVzdDEaMBgGA1UEAxMRc2hvcC5leGFtcGxlLnRlc3QwggEi\nMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCnu33znmWAft7T4DpNvz/iAZ+J\nBQGg/oqZf941vZ8TJqUvzMgXLgeybgxR0SB88YsXQ2LXGQw9EVekt6fO+P9yf94W\nX4s/8QXZkglEFWkEmXl64Ep51KuxWvSkgfqckwJdMriqeTVTz7hWpzfrhz+PHoWR\nBWJkprpi8hjTv8w6YVKUzie1k/9mXTID3kRd92x/944EIw9tuRYtZ2IdX8o16qne\n1ZOjXFqcTjFEMW1GZgJazcz/5L2yVlcn0CC85RG15Lx0QIA3+ALu/kyvG2yCy3rl\nCmhNyJZqO1GO3TVluRbhV7l20C0v9r4H7YKGzeg3DddPTLxypPCUQriKf5j9AgMB\nAAGjajBoMA4GA1UdDwEB/wQEAwIFoDATBgNVHSUEDDAKBggrBgEFBQcDATAMBgNV\nHRMBAf8EAjAAMDMGA1UdEQQsMCqCEXNob3AuZXhhbXBsZS50ZXN0ghV3d3cuc2hv\ncC5leGFtcGxlLnRlc3QwDQYJKoZIhvcNAQELBQADggEBAA/sGvtWyhYbby+pS/Jn\nR2JT9xB2WLrb1a0s6KLklrIoHmkxYNgNrmq8lAfhDs0MF/ppn9PgyPFJMlfJXJCO\nSm66vu6F8mDASocjpof9qSYyuccowZNYk+XZFqM2QDzBQ86M5z8/FMKkEiTwPv+S\neTiSepQ+JOYF0bfQSQ1BJRR9eBBNfxPPXGO15IPwXblpIbP53SiQ6O5jGkyN5sOf\niO0hjKDPjP1dnGirrVxBh8S7BN7iSxKCjqbCgGWqY6iOh0IPhFF5O4SFO/9fvV/E\nsv7VkDJUndEA4+CVx8IPinox2cK5JNOKQF6YEVobcF3lwxa/JPVn/JQ685TpSxLb\nIiI=\n-----END CERTIFICATE-----\n",
+        "chain_order": 0,
+        "extended_key_usage": [
+          "ServerAuth"
+        ],
+        "fingerprint_sha1": "910f3f11056b24d349a7426bf15cac41671d3c98",
+        "fingerprint_sha256": "07ad64ffc9b62010c2d19a7c56664acf6ce3926a888f4c2296d0557cfabd604b",
+        "is_ca": false,
+        "issuer_dn": "CN=shop.example.test,O=Vista Platform Test",
+        "key_algorithm": "RSA",
+        "key_size": 2048,
+        "key_usage": [
+          "DigitalSignature",
+          "KeyEncipherment"
+        ],
+        "not_after": "2126-01-02T03:04:05Z",
+        "not_before": "2026-01-02T03:04:05Z",
+        "serial_number": "20260102",
+        "signature_alg": "SHA256-RSA",
+        "subject_alternative_names": [
+          "shop.example.test",
+          "www.shop.example.test"
+        ],
+        "subject_dn": "CN=shop.example.test,O=Vista Platform Test"
+      }
+    ],
+    "client_max_offered_version": "TLS 1.3",
+    "handshake_types": [
+      "ClientHello",
+      "ServerHello",
+      "Certificate"
+    ],
+    "ja3_hash": "eda13c0e5c3577d05b6e827d4877e188",
+    "ja4_fingerprint": "t12d0201h2_c1929292aa6b_b9a491fefe05",
+    "key_exchange_algorithm": "RSA",
+    "ot_security": {
+      "direction": "server_to_client",
+      "observation_scope": "selected_suite_capability",
+      "observed_at": "2026-01-02T03:04:05Z",
+      "ot_confidentiality_capability": "non_null",
+      "ot_confidentiality_evidence": "protected_capability",
+      "ot_confidentiality_state": "unknown",
+      "ot_message_authentication_state": "unknown",
+      "parser_status": "complete",
+      "schema": "vista.ot-security-observation/v1"
+    },
+    "reassembled": true,
+    "session_id": "00000000-0000-4000-8000-000000000002",
+    "sni": "shop.example.test",
+    "sni_server_name": "shop.example.test",
+    "supported_ciphers": [
+      "TLS_AES_128_GCM_SHA256",
+      "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+    ]
+  },
+  "sensor_id": "3f2b8c1e-9a7d-4e65-b0c4-2d1e8f7a6b59",
+  "session_id": "00000000-0000-4000-8000-000000000002",
+  "source_ip": "192.0.2.10",
+  "timestamp": "2026-01-02T03:04:05Z",
+  "version": "TLS 1.2"
+}
