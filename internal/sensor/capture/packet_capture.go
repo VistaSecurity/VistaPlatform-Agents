@@ -143,6 +143,10 @@ func newPacketCapture(cfg *config.Config, discoveryBuffer int) *PacketCapture {
 	assembler.MaxBufferedPagesTotal = 1000
 
 	sshStreamFactory := NewSSHStreamFactory(discoveries, cfg.SensorID, connCache)
+	sshStreamFactory.isServerPort = func(port int) bool {
+		return getProtocolFromPort(port, cfg.Capture.EnableSTARTTLS, starttlsPorts) == protoSSH
+	}
+	sshStreamFactory.anyPort = anyPort
 	sshPool := tcpassembly.NewStreamPool(sshStreamFactory)
 	sshAssembler := tcpassembly.NewAssembler(sshPool)
 	sshAssembler.MaxBufferedPagesPerConnection = 8
@@ -150,7 +154,7 @@ func newPacketCapture(cfg *config.Config, discoveryBuffer int) *PacketCapture {
 	var starttlsFactory *STARTTLSStreamFactory
 	var starttlsAssembler *tcpassembly.Assembler
 	if cfg.Capture.EnableSTARTTLS {
-		starttlsFactory = NewSTARTTLSStreamFactory(discoveries, cfg.SensorID, connCache, starttlsPorts)
+		starttlsFactory = NewSTARTTLSStreamFactory(streamFactory, starttlsPorts)
 		starttlsPool := tcpassembly.NewStreamPool(starttlsFactory)
 		starttlsAssembler = tcpassembly.NewAssembler(starttlsPool)
 		starttlsAssembler.MaxBufferedPagesPerConnection = 8
@@ -909,9 +913,15 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 		// captured TLS connection with a ClientHello and nothing else. The TLS
 		// stream factory orients the flow itself and joins both directions.
 		//
-		// TLS only: the other TCP assemblers were written for (and are tested
-		// against) client -> server bytes and are not handed replies.
-		if p := pc.tcpProtocolForPort(getPortNumber(srcPort)); p == "TLS" {
+		// The same holds for the other protocols whose answer is the half that
+		// matters: the server's SSH identification string and KEXINIT, the SMB
+		// negotiate RESPONSE (the only message that decoder reads), the
+		// ServerHello after a STARTTLS upgrade, and the Kerberos reply that
+		// names the encryption type the KDC chose. Each of those factories
+		// orients a flow itself. The OT decoders are left as they were:
+		// nothing in their records comes from a reply.
+		switch p := pc.tcpProtocolForPort(getPortNumber(srcPort)); p {
+		case "TLS", "SSH", "STARTTLS", "SMB", "Kerberos":
 			protocol = p
 		}
 	}
@@ -924,17 +934,15 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 	var anyPortTCP anyPortVerdict
 	if pc.anyPort != nil {
 		if tcp, ok := packet.Layer(layers.LayerTypeTCP).(*layers.TCP); ok {
+			if tcp.SYN && tcp.ACK {
+				pc.anyPort.noteListener(networkLayer.NetworkFlow().Src(), tcp.SrcPort, packet.Metadata().Timestamp)
+			}
 			// "No table names" means neither end: a reply from a port some
 			// other decoder owns (STARTTLS, SMB, ...) is that decoder's
 			// business and stays out of here.
 			unclaimed := protocol == "" && pc.tcpProtocolForPort(getPortNumber(srcPort)) == ""
 			if unclaimed || (protocol == protoTLS && (isSSHBanner(tcp.Payload) || isSSHKexInit(tcp.Payload))) {
 				v := pc.anyPort.classify(networkLayer.NetworkFlow(), tcp, packet.Metadata().Timestamp)
-				if v.protocol == protoSSH && v.fromServer {
-					// The SSH decoder reads client -> server bytes only and
-					// would record the client as a server if handed these.
-					return
-				}
 				if v.protocol != "" {
 					protocol, anyPortTCP = v.protocol, v
 				}
@@ -949,8 +957,13 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 	// destination as the service, so a reply (service port as source) would be
 	// recorded against the client's ephemeral port.
 	var udpDstProto, udpContentProto string
+	udpKDCReply := false
 	if udp, ok := packet.Layer(layers.LayerTypeUDP).(*layers.UDP); ok {
 		udpDstProto = getUDPProtocolFromPort(int(udp.DstPort))
+		// The one reply that is let through: a KDC's answer names the
+		// encryption type it CHOSE, which no request does. The Kerberos case
+		// below records it against the KDC, not against its destination.
+		udpKDCReply = udpDstProto == "" && getUDPProtocolFromPort(int(udp.SrcPort)) == "Kerberos"
 		// Neither port is in the UDP table: the datagram may still begin a
 		// handshake. A reply FROM a table port is left alone, as it always
 		// was.
@@ -958,7 +971,7 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 			udpContentProto = udpContentProtocol(udp.Payload, pc.config)
 		}
 	}
-	if protocol == "" && udpDstProto == "" && udpContentProto == "" {
+	if protocol == "" && udpDstProto == "" && udpContentProto == "" && !udpKDCReply {
 		return
 	}
 
@@ -1018,7 +1031,14 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 							discovery = pc.dedupVPNDiscovery(parseOpenVPNPacket(payload, srcIP, dstIP, getPortNumber(srcPort), getPortNumber(dstPort), pc.config.SensorID, iface), udpProto)
 						}
 					case "Kerberos":
-						discovery = parseKerberosPacket(payload, srcIP, dstIP, getPortNumber(srcPort), getPortNumber(dstPort), pc.config.SensorID, iface)
+						// The KDC is the side on the Kerberos port. A reply
+						// travels FROM it, and recording its destination as
+						// the service would name the client's ephemeral port.
+						cIP, kdcIP, cPort, kdcPort := srcIP, dstIP, udpSrcPort, udpDstPort
+						if getUDPProtocolFromPort(udpDstPort) == "" {
+							cIP, kdcIP, cPort, kdcPort = dstIP, srcIP, udpDstPort, udpSrcPort
+						}
+						discovery = parseKerberosPacket(payload, cIP, kdcIP, cPort, kdcPort, pc.config.SensorID, iface)
 					case "DNP3":
 						if pc.config.Capture.EnableDNP3 {
 							discovery = parseDNP3Packet(payload, srcIP, dstIP, getPortNumber(srcPort), getPortNumber(dstPort), pc.config.SensorID, iface, pc.cache)

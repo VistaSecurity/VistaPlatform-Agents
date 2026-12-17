@@ -70,6 +70,24 @@ func ip6Packet(t *testing.T, udp bool, srcPort, dstPort int, payload []byte) gop
 	return gopacket.NewPacket(buf.Bytes(), layers.LayerTypeEthernet, gopacket.Default)
 }
 
+// ip6Flags is an empty IPv6 TCP segment with the given SYN and ACK flags.
+func ip6Flags(t *testing.T, srcPort, dstPort int, syn, ack bool) gopacket.Packet {
+	t.Helper()
+	eth := &layers.Ethernet{
+		SrcMAC:       net.HardwareAddr{0x02, 0, 0, 0, 0, 1},
+		DstMAC:       net.HardwareAddr{0x02, 0, 0, 0, 0, 2},
+		EthernetType: layers.EthernetTypeIPv6,
+	}
+	ip := &layers.IPv6{Version: 6, HopLimit: 64, NextHeader: layers.IPProtocolTCP, SrcIP: net.ParseIP("2001:db8::20"), DstIP: net.ParseIP("2001:db8::10")}
+	tcp := &layers.TCP{SrcPort: layers.TCPPort(srcPort), DstPort: layers.TCPPort(dstPort), Seq: 1, Ack: 1, SYN: syn, ACK: ack, Window: 65535}
+	_ = tcp.SetNetworkLayerForChecksum(ip)
+	buf := gopacket.NewSerializeBuffer()
+	if err := gopacket.SerializeLayers(buf, gopacket.SerializeOptions{FixLengths: true, ComputeChecksums: true}, eth, ip, tcp); err != nil {
+		t.Fatalf("serialize: %v", err)
+	}
+	return gopacket.NewPacket(buf.Bytes(), layers.LayerTypeEthernet, gopacket.Default)
+}
+
 func TestAnyPortFilterAdmitsHandshakeStartsOnAnyPort(t *testing.T) {
 	on := compileFilter(t, anyPortConfig(nil))
 	off := compileFilter(t, anyPortConfig(func(c *config.Config) { c.Capture.AnyPortHandshakes = false }))
@@ -152,8 +170,26 @@ func TestHandshakePacketsOnlyFilter(t *testing.T) {
 		}
 	}
 	// A SYN to a port nobody decodes is not bookkeeping the sensor needs.
-	if admits(only, to(anyPortServerPort, true, nil)) {
+	if admits(only, tcpSegment(t, bidiClientIP, bidiServerIP, bidiClientPort, anyPortServerPort, 1001, 0, true, nil)) {
 		t.Errorf("a SYN to an unlisted port is admitted with handshakePacketsOnly")
+	}
+	// The SYN-ACK that answers it is: it is the one packet that says which
+	// end of a connection listens. On any port, in either mode, IPv4 or IPv6.
+	synAck := tcpSegment(t, bidiServerIP, bidiClientIP, anyPortServerPort, bidiClientPort, 9000, 1001, true, nil)
+	synAck6 := ip6Flags(t, anyPortServerPort, bidiClientPort, true, true)
+	for name, bpf := range map[string]*pcap.BPF{"default": whole, "handshakePacketsOnly": only} {
+		if !admits(bpf, synAck) {
+			t.Errorf("%s: an IPv4 SYN-ACK from an unlisted port is not admitted", name)
+		}
+		if !admits(bpf, synAck6) {
+			t.Errorf("%s: an IPv6 SYN-ACK from an unlisted port is not admitted", name)
+		}
+		if admits(bpf, ip6Flags(t, anyPortServerPort, bidiClientPort, false, true)) {
+			t.Errorf("%s: a bare IPv6 ACK on unlisted ports is admitted", name)
+		}
+		if admits(bpf, tcpSegment(t, bidiServerIP, bidiClientIP, anyPortServerPort, bidiClientPort, 9001, 1001, false, nil)) {
+			t.Errorf("%s: a bare IPv4 ACK on unlisted ports is admitted", name)
+		}
 	}
 	// Decoders that read more than a handshake keep their ports whole.
 	if !admits(only, to(445, false, make([]byte, 200))) {

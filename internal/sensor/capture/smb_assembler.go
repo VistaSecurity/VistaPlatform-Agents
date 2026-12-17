@@ -128,14 +128,26 @@ func (f *SMBStreamFactory) New(netFlow, transportFlow gopacket.Flow) tcpassembly
 
 func (s *SMBStream) Reassembled(reassembly []tcpassembly.Reassembly) {
 	for _, r := range reassembly {
-		s.state.buffer = append(s.state.buffer, r.Bytes...)
 		s.state.lastSeen = time.Now()
+		if s.state.complete {
+			continue
+		}
+		s.state.buffer = append(s.state.buffer, r.Bytes...)
+	}
+	if s.state.complete {
+		return
 	}
 	// Limit buffer to prevent unbounded growth — SMB negotiate is small
-	if len(s.state.buffer) > 8192 {
-		s.state.buffer = s.state.buffer[:8192]
+	if len(s.state.buffer) > smbMaxNegotiateBuffer {
+		s.state.buffer = s.state.buffer[:smbMaxNegotiateBuffer]
 	}
 	s.processSMBBuffer()
+	if s.state.complete || len(s.state.buffer) >= smbMaxNegotiateBuffer {
+		// Read, or not a direction that will ever carry the response (the
+		// client's): stop buffering and re-reading it.
+		s.state.complete = true
+		s.state.buffer = nil
+	}
 }
 
 func (s *SMBStream) ReassemblyComplete() {
@@ -144,47 +156,56 @@ func (s *SMBStream) ReassemblyComplete() {
 	}
 }
 
+// smbMaxNegotiateBuffer bounds what one direction buffers while its
+// negotiate response is looked for.
+const smbMaxNegotiateBuffer = 8192
+
+// smb2DialectWildcard is the DialectRevision of the SMB2 NEGOTIATE response a
+// server gives to an SMB1 multi-protocol negotiate (MS-SMB2 3.3.5.3.2): "I
+// speak SMB2, ask again". The client then sends an SMB2 NEGOTIATE and the
+// answer to THAT carries the dialect and security settings in use.
+const smb2DialectWildcard = 0x02FF
+
+// processSMBBuffer walks the NetBIOS-framed messages buffered for this
+// direction and reads the first NEGOTIATE response that names a dialect. Only
+// the server sends one, so a client's stream never matches.
 func (s *SMBStream) processSMBBuffer() {
-	if s.state.complete || len(s.state.buffer) < 68 { // NetBIOS(4) + SMB2 header(64)
-		return
-	}
-
 	buf := s.state.buffer
-
-	// NetBIOS Session Service header: Type(1) + Length(3)
-	if buf[0] != 0x00 { // Session Message type
-		return
+	for !s.state.complete && len(buf) >= 4 {
+		// NetBIOS Session Service header: Type(1) + Length(3)
+		if buf[0] != 0x00 { // Session Message type
+			return
+		}
+		nbLen := int(buf[1])<<16 | int(buf[2])<<8 | int(buf[3])
+		if 4+nbLen > len(buf) {
+			return // the rest of this message has not arrived
+		}
+		smb := buf[4 : 4+nbLen]
+		buf = buf[4+nbLen:]
+		// SMB2 header: magic, then StructureSize(2) + CreditCharge(2) +
+		// Status(4) + Command(2) + ... An SMB1 message (magic 0xFF 'SMB') or
+		// anything shorter than a header is stepped over.
+		if len(smb) < 64 || smb[0] != smb2Magic[0] || smb[1] != smb2Magic[1] ||
+			smb[2] != smb2Magic[2] || smb[3] != smb2Magic[3] {
+			continue
+		}
+		command := binary.LittleEndian.Uint16(smb[12:14])
+		flags := binary.LittleEndian.Uint32(smb[16:20])
+		// Only a NEGOTIATE Response (command=0, flags bit 0 = response)
+		if command != smb2CommandNegotiate || flags&0x01 == 0 {
+			continue
+		}
+		// NEGOTIATE Response body starts after the 64-byte header
+		body := smb[64:]
+		if len(body) < 65 { // minimum negotiate response body
+			continue
+		}
+		if binary.LittleEndian.Uint16(body[4:6]) == smb2DialectWildcard {
+			continue
+		}
+		s.state.complete = true
+		s.parseSMBNegotiateResponse(body)
 	}
-	nbLen := int(buf[1])<<16 | int(buf[2])<<8 | int(buf[3])
-	if nbLen < 64 || 4+nbLen > len(buf) {
-		return
-	}
-
-	smb := buf[4 : 4+nbLen]
-
-	// Validate SMB2 magic
-	if len(smb) < 64 || smb[0] != smb2Magic[0] || smb[1] != smb2Magic[1] ||
-		smb[2] != smb2Magic[2] || smb[3] != smb2Magic[3] {
-		return
-	}
-
-	// SMB2 header: StructureSize(2) + CreditCharge(2) + Status(4) + Command(2) + ...
-	command := binary.LittleEndian.Uint16(smb[12:14])
-	flags := binary.LittleEndian.Uint32(smb[16:20])
-
-	// Only parse NEGOTIATE Response (command=0, flags bit 0 = response)
-	if command != smb2CommandNegotiate || flags&0x01 == 0 {
-		return
-	}
-
-	// NEGOTIATE Response body starts after the 64-byte header
-	body := smb[64:]
-	if len(body) < 65 { // minimum negotiate response body
-		return
-	}
-
-	s.state.complete = true
-	s.parseSMBNegotiateResponse(body)
 }
 
 func (s *SMBStream) parseSMBNegotiateResponse(body []byte) {
