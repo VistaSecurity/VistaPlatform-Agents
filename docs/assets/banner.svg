@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-labelledby="t d">
+<title id="t">Vista Platform agents</title>
+<desc id="d">Open-source sensor and device agent from Vista Security: find the cryptography your network uses.</desc>
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1280" y2="360" gradientUnits="userSpaceOnUse"><stop stop-color="#14284d"/><stop offset="1" stop-color="#080b12"/></linearGradient>
+<pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#69b7ff" stroke-opacity=".07"/></pattern>
+</defs>
+<rect width="1280" height="360" rx="20" fill="url(#bg)"/>
+<rect width="1280" height="360" rx="20" fill="url(#grid)"/>
+<rect x=".75" y=".75" width="1278.5" height="358.5" rx="19.25" fill="none" stroke="#69b7ff" stroke-opacity=".25" stroke-width="1.5"/>
+<g transform="translate(72 72) scale(.6)"><path fill="#f5f9ff" d="M130 5H176L100.4 145L73.3 110Z"/>
+<path fill="#8dd9d1" d="M4 28H48L113 157H69Z"/>
+<g fill="#f5f9ff" transform="translate(-176 0)">
+<path d="M370 5H400V116H370Z"/>
+<path d="M525 5V33H453Q441 33 441 43Q441 52 453 52H493Q533 52 533 84Q533 116 494 116H414V88H491Q503 88 503 79Q503 71 491 71H452Q412 71 412 38Q412 5 452 5Z"/>
+<path d="M541 5H657V34H614V116H583V34H541Z"/>
+<path fill-rule="evenodd" d="M697 5H709V28L684 75H727L714 28V5H727L788 116H752L741 95H671L660 116H625Z"/>
+</g><g fill="#8dd9d1" transform="translate(188 157) scale(0.030738437343627134 -0.017414601473543203)"><path transform="translate(0 0)" d="M1227 1446V1130Q1104 1185 987.0 1213.0Q870 1241 766 1241Q628 1241 562.0 1203.0Q496 1165 496 1085Q496 1025 540.5 991.5Q585 958 702 934L866 901Q1115 851 1220.0 749.0Q1325 647 1325 459Q1325 212 1178.5 91.5Q1032 -29 731 -29Q589 -29 446.0 -2.0Q303 25 160 78V403Q303 327 436.5 288.5Q570 250 694 250Q820 250 887.0 292.0Q954 334 954 412Q954 482 908.5 520.0Q863 558 727 588L578 621Q354 669 250.5 774.0Q147 879 147 1057Q147 1280 291.0 1400.0Q435 1520 705 1520Q828 1520 958.0 1501.5Q1088 1483 1227 1446Z"/><path transform="translate(1865 0)" d="M188 1493H1227V1202H573V924H1188V633H573V291H1249V0H188Z"/><path transform="translate(3654 0)" d="M1372 82Q1266 27 1151.0 -1.0Q1036 -29 911 -29Q538 -29 320.0 179.5Q102 388 102 745Q102 1103 320.0 1311.5Q538 1520 911 1520Q1036 1520 1151.0 1492.0Q1266 1464 1372 1409V1100Q1265 1173 1161.0 1207.0Q1057 1241 942 1241Q736 1241 618.0 1109.0Q500 977 500 745Q500 514 618.0 382.0Q736 250 942 250Q1057 250 1161.0 284.0Q1265 318 1372 391Z"/><path transform="translate(5547 0)" d="M188 1493H573V598Q573 413 633.5 333.5Q694 254 831 254Q969 254 1029.5 333.5Q1090 413 1090 598V1493H1475V598Q1475 281 1316.0 126.0Q1157 -29 831 -29Q506 -29 347.0 126.0Q188 281 188 598Z"/><path transform="translate(7600 0)" d="M735 831Q856 831 908.5 876.0Q961 921 961 1024Q961 1126 908.5 1170.0Q856 1214 735 1214H573V831ZM573 565V0H188V1493H776Q1071 1493 1208.5 1394.0Q1346 1295 1346 1081Q1346 933 1274.5 838.0Q1203 743 1059 698Q1138 680 1200.5 616.5Q1263 553 1327 424L1536 0H1126L944 371Q889 483 832.5 524.0Q776 565 682 565Z"/><path transform="translate(9567 0)" d="M188 1493H573V0H188Z"/><path transform="translate(10719 0)" d="M10 1493H1386V1202H891V0H506V1202H10Z"/><path transform="translate(12506 0)" d="M-20 1493H401L741 961L1081 1493H1503L934 629V0H549V629Z"/></g></g>
+<text x="72" y="228" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="600" letter-spacing="2.5" fill="#8dd9d1">PLATFORM AGENTS</text>
+<text x="72" y="268" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="26" font-weight="600" fill="#f5f9ff">Find the cryptography your network uses.</text>
+<text x="72" y="302" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="17" fill="#a9b8d4">Open-source sensor and device agent. Apache-2.0.</text>
+<rect x="652" y="56" width="572" height="248" rx="12" fill="#0b1326" stroke="#69b7ff" stroke-opacity=".3"/>
+<circle cx="676" cy="80" r="5" fill="#f2b872" fill-opacity=".8"/><circle cx="694" cy="80" r="5" fill="#8dd9d1" fill-opacity=".8"/><circle cx="712" cy="80" r="5" fill="#69b7ff" fill-opacity=".8"/>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace"><text x="676" y="128" font-size="13" fill="#7f8fb0"># Passive: decode a capture file; sends nothing</text><text x="676" y="152" font-size="14" fill="#8dd9d1">$</text><text x="694" y="152" font-size="14" fill="#f5f9ff">crypto-sensor capture --pcap traffic.pcap --out traffic.jsonl</text><text x="676" y="186" font-size="13" fill="#7f8fb0"># Active: scan only the addresses you name</text><text x="676" y="210" font-size="14" fill="#8dd9d1">$</text><text x="694" y="210" font-size="14" fill="#f5f9ff">crypto-sensor scan --target 10.20.0.0/24 --depth quick</text><text x="676" y="244" font-size="13" fill="#7f8fb0"># Ask the device: read-only, posture only</text><text x="676" y="268" font-size="14" fill="#8dd9d1">$</text><text x="694" y="268" font-size="14" fill="#f5f9ff">device-agent collect --type fortigate --target 192.0.2.10</text></g>
+</svg>
