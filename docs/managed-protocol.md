@@ -48,6 +48,27 @@ enforced whatever else an answer carries.
   metadata envelope (`defs/envelope.json`). Everything a device collector
   returns has passed the agent's projection allowlists and redaction before it
   is sent: the agents collect posture, never key material.
+- **A TLS record names its server as the client wrote it, and names are
+  compared by one stated key.** `raw_metadata.sni` is the `server_name` the
+  client sent, unchanged: `Shop.Example.TEST.` stays that. A connection that
+  named no server has no `sni` key at all. With the setting
+  `record_per_server_name` on, a sensor reports an endpoint once per dedup
+  window for each server name, at most 64 names per endpoint per window, and
+  it decides which names are the same with this key, which a platform that
+  stores names under an endpoint applies too:
+  1. drop leading and trailing white space;
+  2. drop one trailing dot;
+  3. lower-case it;
+  4. if the result is empty, longer than 253 bytes, or has a byte outside
+     printable ASCII or a `|`, it is no name.
+
+  A connection with no name, with a value that is no name, or beyond the 64
+  is reported as the endpoint's own record (which still carries whatever
+  `sni` the client sent). Each name's record carries what was negotiated for
+  that name and, below TLS 1.3, the certificate chain the server presented
+  for it. In the sensor the key is `capture.ServerNameKey`; four goldens pin
+  one endpoint reported for two names, for no name, and for the first name
+  in another spelling.
 - **A passive record's metadata keys are named.** `raw_metadata` is open, so
   that a collector can add evidence without a protocol change, and the
   platform reads it by key name: a key the sensor renames, retypes or stops
@@ -188,7 +209,9 @@ In this repository, with no platform and no network:
   schema, and a `$ref` that leaves `schemas/managed/v1/` does not compile.
 - `internal/sensor/capture` runs one connection of each passive shape (SSH
   with both halves, SMB, a STARTTLS upgrade, TLS on a port no table lists, TLS
-  with a ClientHello cut short) through the real capture path and compares the
+  with a ClientHello cut short, and one endpoint reported per server name:
+  TLS 1.2 with its certificate, TLS 1.3 for another name, no name, and the
+  first name in another spelling) through the real capture path and compares the
   record with its golden; each record must be a valid envelope and may carry
   no metadata key the schema does not name. The same records, as one upload,
   are `fixtures/managed/v1/discovery-batch/valid-passive-records.json`.

@@ -103,9 +103,20 @@ func (f *TLSStreamFactory) pruneServerNames(now time.Time) {
 	}
 }
 
-// normaliseServerName is a server name as a dedup key: DNS names compare
-// without case, and a trailing dot names the same host. A value that could not
-// be a host name (empty, over-long, or with bytes no name has) is no name.
+// ServerNameKey is a server name as the key records are compared under. The
+// record carries the name as the client wrote it (raw_metadata.sni); two
+// spellings are the same server when their keys are equal. The rule, which
+// docs/managed-protocol.md states for a platform to apply:
+//
+//  1. drop leading and trailing white space;
+//  2. drop one trailing dot;
+//  3. lower-case it;
+//  4. the result is no name ("") when it is empty, longer than 253 bytes, or
+//     contains a byte outside printable ASCII or a '|'. Such a record is
+//     reported under its endpoint, with no name.
+func ServerNameKey(sni string) string { return normaliseServerName(sni) }
+
+// normaliseServerName is ServerNameKey, under the name the dedup uses.
 func normaliseServerName(sni string) string {
 	name := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(sni), "."))
 	if name == "" || len(name) > 253 {
