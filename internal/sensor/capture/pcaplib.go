@@ -104,15 +104,22 @@ func handleStats(h *pcapHandle) (pcapCounters, error) {
 }
 
 // pcapSetFilter sets a handle's filter to expr, or, for "", to one that admits
-// nothing. The filter language has no way to say "nothing" (the compiler
-// refuses an expression it can prove always false), so that one is given as
-// the one-instruction program it would be.
+// nothing.
+//
+// Every filter goes through the capture library's own compiler. A program
+// written out by hand (gopacket's SetBPFInstructionFilter) must not be used:
+// on Windows gopacket allocates it with msvcrt.dll's calloc and Npcap's
+// pcap_freecode releases it with the C runtime Npcap itself was built with.
+// That is a free on the wrong heap, and Windows ends the process
+// (0xC0000374, STATUS_HEAP_CORRUPTION).
 func pcapSetFilter(h *pcapHandle, expr string) error {
 	if expr == "" {
-		return h.SetBPFInstructionFilter(admitNothing)
+		expr = admitNothing
 	}
 	return h.SetBPFFilter(expr)
 }
 
-// admitNothing is the filter program "return 0": accept no bytes of any packet.
-var admitNothing = []pcap.BPFInstruction{{Code: 0x06, K: 0}}
+// admitNothing is a filter no captured packet passes: a length of zero. The
+// filter language has no way to say "nothing", and the compiler refuses an
+// expression it can prove always false, which it cannot of a packet's length.
+const admitNothing = "less 0"
