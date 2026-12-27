@@ -31,6 +31,11 @@ func TestVirtualMACProtocol(t *testing.T) {
 		// FortiGate FGCP, the default group 0; Palo Alto HA, group 1.
 		{"00:09:0f:09:00:00", "fgcp"},
 		{"00:1b:17:00:01:12", "pan-ha"},
+		// One address on every computer: AnyConnect, VMware Workstation's
+		// VMnet8, Parallels.
+		{"00:05:9a:3c:7a:00", "vpn-client"},
+		{"00:50:56:c0:00:08", "vm-host"},
+		{"00:1c:42:00:00:08", "vm-host"},
 
 		// Not virtual: a real Cisco chassis MAC from the same OUI as HSRP, the
 		// IANA OUI outside the VRRP block, HSRPv2's neighbour just below the
@@ -43,6 +48,11 @@ func TestVirtualMACProtocol(t *testing.T) {
 		// Fortinet's and Palo Alto's own addresses beside those ranges.
 		{"00:09:0f:aa:bb:01", ""},
 		{"00:1b:17:01:01:12", ""},
+		// Guests of those hypervisors, and other Cisco equipment.
+		{"00:50:56:c0:01:08", ""},
+		{"00:50:56:9a:12:34", ""},
+		{"00:1c:42:ab:cd:ef", ""},
+		{"00:05:9a:3c:7a:01", ""},
 		{"28:cf:da:11:22:33", ""},
 		// Unusable input is not virtual either.
 		{"", ""},
