@@ -588,7 +588,9 @@ func canonicalMAC(v string) (string, error) {
 	if len(h) != 12 {
 		return "", fmt.Errorf("deviceinterrogation: mac_address: %q has %d hex digits, want 12", v, len(h))
 	}
-	if h == "000000000000" || h == "ffffffffffff" {
+	// badbeefbadxx: PAN-OS's fixed MACs for its logical interfaces, the same on
+	// every firewall.
+	if h == "000000000000" || h == "ffffffffffff" || strings.HasPrefix(h, "badbeefbad") {
 		return "", fmt.Errorf("deviceinterrogation: mac_address: %q is a placeholder, not an identity", v)
 	}
 	var out strings.Builder

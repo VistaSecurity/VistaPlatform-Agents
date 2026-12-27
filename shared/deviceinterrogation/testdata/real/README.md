@@ -18,7 +18,7 @@ hand-written coverage and why.
 testdata/real/<vendor>/<os-or-platform>/<command-or-endpoint>[__<n>].<ext>
 ```
 
-- `<vendor>` — currently only `cisco`. Reserved for `paloalto`, `fortinet`,
+- `<vendor>` — `cisco`, and `paloalto` for the lab captures. Reserved for `fortinet`,
   `f5`, etc. if a compatible real source is found for them in the future (see
   the "Vendors not represented here" section of `cisco/PROVENANCE.md`).
 - `<os-or-platform>` — the platform name as the source project names it, which

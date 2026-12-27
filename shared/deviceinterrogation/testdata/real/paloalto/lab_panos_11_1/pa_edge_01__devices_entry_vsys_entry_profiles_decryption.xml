@@ -1,0 +1,17 @@
+<response status="success" code="19"><result total-count="1" count="1">
+  <decryption>
+    <entry name="DEC-STRICT">
+      <ssl-protocol-settings>
+        <min-version>tls1-2</min-version>
+        <max-version>max</max-version>
+      </ssl-protocol-settings>
+    </entry>
+    <entry name="DEC-LEGACY">
+      <ssl-protocol-settings>
+        <min-version>tls1-0</min-version>
+        <max-version>tls1-2</max-version>
+        <enc-algo-3des>yes</enc-algo-3des>
+      </ssl-protocol-settings>
+    </entry>
+  </decryption>
+</result></response>

@@ -69,6 +69,9 @@ var (
 	// peer that accepts the connection and never speaks SSH would otherwise
 	// hold the dial forever when the caller's context has no deadline.
 	ciscoHandshakeTimeout = 10 * time.Second
+	// ciscoConnectionEndWait is how long an empty answer to the second exec
+	// waits to learn whether the device is closing the connection.
+	ciscoConnectionEndWait = 2 * time.Second
 )
 
 // ciscoCustomString reads a string credential from Credentials.Custom.
@@ -301,7 +304,115 @@ func (c *ciscoSSHClient) run(ctx context.Context, command string) (string, bool,
 	if c.shell != nil {
 		return c.shell.run(ctx, command)
 	}
-	return c.runBounded(ctx, command)
+	return c.runExec(ctx, command)
+}
+
+// runExec runs one command on its own exec channel, and moves the session to a
+// shell on a new connection when the device ends the connection after a command.
+//
+// IOS and IOS-XE do that: the vty session behind an SSH connection serves one
+// exec request, and the device then closes the whole connection, not only the
+// channel. `show version` succeeded and every later command failed with
+// "failed to create session: EOF" (Catalyst 8000V, IOS-XE 17.15.7, 2026-12-27).
+// A shell is one channel for any number of commands, so it is not affected.
+//
+// The command that found the connection gone is run again. Every command this
+// collector sends only reads.
+func (c *ciscoSSHClient) runExec(ctx context.Context, command string) (string, bool, error) {
+	out, truncated, err := c.runBounded(ctx, command)
+	if !c.connectionEnded(ctx, out, err) {
+		if err == nil {
+			c.execReusable = c.execAnswered
+			c.execAnswered = true
+			if c.execPaged {
+				if whole, ok := c.runUnpaged(ctx, command); ok {
+					return whole, false, nil
+				}
+			}
+		}
+		return out, truncated, err
+	}
+	if reconnectErr := c.reconnectShell(ctx); reconnectErr != nil {
+		if err == nil {
+			err = errors.New("the device closed the connection")
+		}
+		return "", false, fmt.Errorf("%w (and no interactive session on a new connection: %v)", err, reconnectErr)
+	}
+	return c.shell.run(ctx, command)
+}
+
+// runUnpaged runs again, in a shell with paging off, a command that paged on an
+// exec channel. An ASA pages exec output at 24 lines, and `terminal pager 0`
+// lasts only for the session it is given in, so an exec channel never got past
+// the first interface (ASAv 9.x, 2026-12-27).
+//
+// The session stays in the shell unless the shell has less privilege than exec
+// may have: an ASA without `aaa authorization exec ... auto-enable` starts one
+// in user EXEC. It is then used for this command alone.
+func (c *ciscoSSHClient) runUnpaged(ctx context.Context, command string) (string, bool) {
+	shell, err := openCiscoShell(ctx, c.client, c.secrets)
+	if err != nil {
+		return "", false
+	}
+	if !shell.privileged && c.enableSecret != "" {
+		_ = shell.enable(ctx, c.enableSecret)
+	}
+	for _, pagerOff := range ciscoPagerCommands(c.osName) {
+		_, _, _ = shell.run(ctx, pagerOff)
+	}
+	out, truncated, err := shell.run(ctx, command)
+	ok := err == nil && !truncated && out != "" && !ciscoInvalidInputRE.MatchString(out)
+	if ok && shell.privileged {
+		c.shell = shell
+	} else {
+		_ = shell.Close()
+	}
+	return out, ok
+}
+
+// connectionEnded reports whether a command got no answer because the device
+// had already ended the connection. The first command of a connection is never
+// that. The end can also arrive while the second command is starting, which
+// looks like a command that printed nothing, so an empty answer waits a moment
+// for the connection's fate, until one exec has shown the connection is reused.
+func (c *ciscoSSHClient) connectionEnded(ctx context.Context, out string, err error) bool {
+	if !c.execAnswered || c.execReusable || c.redial == nil || out != "" || ctx.Err() != nil {
+		return false
+	}
+	var exitErr *ssh.ExitError
+	if errors.As(err, &exitErr) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	c.mu.Lock()
+	lost := c.lost
+	c.mu.Unlock()
+	select {
+	case <-lost:
+		return true
+	case <-ctx.Done():
+	case <-time.After(ciscoConnectionEndWait):
+	}
+	return false
+}
+
+// reconnectShell replaces the connection and opens a shell on it.
+func (c *ciscoSSHClient) reconnectShell(ctx context.Context) error {
+	client, err := c.redial(ctx)
+	if err != nil {
+		return err
+	}
+	if !c.setConnection(client) {
+		return context.Canceled
+	}
+	shell, err := openCiscoShell(ctx, client, c.secrets)
+	if err != nil {
+		return err
+	}
+	c.shell = shell
+	for _, command := range ciscoPagerCommands(c.osName) {
+		_, _, _ = shell.run(ctx, command)
+	}
+	return nil
 }
 
 // runFirst runs the first command of the session. A device that refuses exec
@@ -342,7 +453,7 @@ func (c *ciscoSSHClient) ensurePrivilege(ctx context.Context, result *Interrogat
 		if c.osName == "ASA" {
 			command = "show curpriv"
 		}
-		out, _, err := c.runBounded(ctx, command)
+		out, _, err := c.runExec(ctx, command)
 		if err != nil {
 			return // no answer is not evidence of a low privilege
 		}
@@ -355,6 +466,9 @@ func (c *ciscoSSHClient) ensurePrivilege(ctx context.Context, result *Interrogat
 				fmt.Sprintf("The account is at privilege level %d and no enable secret was supplied; commands that need level 15 may be refused and their data is missing", level), "")
 			return
 		}
+	}
+	// Asking for the level may itself have moved the session to a shell.
+	if c.shell == nil {
 		shell, err := openCiscoShell(ctx, c.client, c.secrets)
 		if err != nil {
 			result.warnAs(WarningPermissionDenied, "enable",
@@ -441,6 +555,7 @@ func (c *ciscoSSHClient) runBounded(ctx context.Context, command string) (string
 
 	text, paged := ciscoStripPager(out.String())
 	truncated := out.Truncated() || paged
+	c.execPaged = paged
 	if runErr != nil && !paged {
 		// A channel the device closed without an exit status still delivered
 		// its output — IOS does this — and is not a failed command.

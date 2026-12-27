@@ -241,10 +241,8 @@ func newPanOpsTestServer(t *testing.T) *httptest.Server {
 			_, _ = w.Write([]byte(panFixture(t, "paloalto_arp.xml")))
 		case strings.Contains(cmd, "<lldp>"):
 			_, _ = w.Write([]byte(panFixture(t, "paloalto_lldp.xml")))
-		case strings.Contains(q.Get("xpath"), "ssl-decrypt"):
-			_, _ = w.Write([]byte(panSSLDecryptResponse))
-		case strings.Contains(q.Get("xpath"), "rules"):
-			_, _ = w.Write([]byte(panSecurityRulesResponse))
+		case q.Get("type") == "config":
+			_, _ = w.Write([]byte(panDecryptConfig(t, "pa_edge_01", q.Get("xpath"))))
 		default:
 			_, _ = w.Write([]byte(panEmptyResultResponse))
 		}

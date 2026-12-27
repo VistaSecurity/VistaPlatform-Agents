@@ -30,6 +30,16 @@ import "strings"
 //     twelve bits carry the group number).
 //   - GLBP — Cisco IOS "Configuring GLBP": virtual forwarder MACs are
 //     0007.b400.XXYY, where XX is the group and YY the forwarder number.
+//   - FortiGate FGCP — FortiOS Administration Guide, "Cluster virtual MAC
+//     addresses": 00-09-0f-09-{group id}-{virtual cluster + interface index}.
+//     Every interface of a cluster reports one, and the group id is 0 unless
+//     somebody set it, so two clusters left at the default have the SAME
+//     addresses and would be one device.
+//   - Palo Alto HA — PAN-OS Administrator's Guide, "Floating IP Address and
+//     Virtual MAC Address": 00-1B-17-00-{group id}-{interface id}, shared by
+//     two pairs with one group id. The PA-3200, PA-5200 and PA-7000 series use
+//     B4-0C-25 instead, whose other addresses are ordinary ones, so those are
+//     not recognised here.
 //
 // What is deliberately NOT here: MetalLB L2, kube-vip and Windows NLB unicast
 // mode announce the floating address from the NODE's real NIC, so nothing about
@@ -45,6 +55,8 @@ var virtualMACPrefixes = []struct {
 	{"00:00:0c:07:ac:", "hsrp"},  // RFC 2281 §5.1
 	{"00:00:0c:9f:f", "hsrp2"},   // Cisco HSRPv2: 0000.0c9f.f000–0000.0c9f.ffff
 	{"00:07:b4:", "glbp"},        // Cisco GLBP: 0007.b400.xxyy
+	{"00:09:0f:09:", "fgcp"},     // FortiGate HA cluster
+	{"00:1b:17:00:", "pan-ha"},   // Palo Alto HA pair
 }
 
 // VirtualMACProtocol reports whether a MAC is a first-hop-redundancy virtual

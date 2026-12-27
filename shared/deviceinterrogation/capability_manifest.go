@@ -77,27 +77,21 @@ func ciscoManifest() CollectorManifest {
 	return CollectorManifest{
 		Collector: ciscoCollector,
 		Declarations: map[Capability]Declaration{
-			CapMgmtTLSChain:      Gap("K-01", "W4.1", "the HTTPS/ASDM management plane is never probed"),
-			CapMgmtSSHHostKey:    Supplies(),
-			CapMgmtSSHAlgorithms: Gap("K-01", "W4.1", "banner and host key only; kex, cipher and MAC are not recorded"),
-			CapVLANAddressing:    Gap("K-02", "W4.2", "an SVI's or a dot1Q sub-interface's address gives its VLAN's connected prefix (DCIM row 1.5c), proven only by the hand-written fixtures in cisco_network_test.go: no real capture of an SVI is in the corpus"),
-			CapVLANDHCP:          Gap("K-02", "W4.2"),
-			CapIPv6:              Gap("C-09", "W3.8"),
-			CapNeighborEdges:     Supplies(),
-			CapNeighborPosture:   Supplies(),
-			CapEndpointPeers:     Gap("K-04", "W4.8", "ARP is read as a fact only"),
-			CapAdmissionEvidence: Gap("P-16", "W4.7"),
-			CapManagedSubjects:   Gap("K-05", "W4.9", "WLC access points and stack members"),
-			CapLBDependencies:    NotApplicable(naNotLB),
-			CapVPNCrypto:         Supplies("proven by REAL IOS `show crypto ipsec sa detail` and ASA IPsec and IKEv1 captures, plus the hand-written IKEv2 table; every row is placed on the interrogated device, UDP 500/4500, with the peer as vpn_peer_address (P-07, W1.5)"),
-			CapVPNTunnelEdges:    Gap("K-09", "W4.4", "the remote peer is vpn_peer_address metadata on the device's own VPN rows (W1.5); no tunnel edge yet"),
-			// Proven only by HAND-WRITTEN fixtures (the configured `ssl cipher`
-			// lines): no real capture of an ASA's SSL settings is in the corpus.
-			// The `show webvpn` asset is not counted — it measures nothing (its
-			// version is unmeasured since W1.2 removed the "TLS 1.2" default),
-			// and `show webvpn` is not an ASA exec command at all (`show
-			// running-config webvpn` is).
-			CapDeviceServedTLS:      Supplies("configured `ssl cipher` lists only, proven by hand-written fixtures; the WebVPN asset carries an unmeasured version (W1.2)"),
+			CapMgmtTLSChain:         Gap("K-01", "W4.1", "the HTTPS/ASDM management plane is never probed"),
+			CapMgmtSSHHostKey:       Supplies(),
+			CapMgmtSSHAlgorithms:    Gap("K-01", "W4.1", "banner and host key only; kex, cipher and MAC are not recorded"),
+			CapVLANAddressing:       Supplies("an SVI's or a dot1Q sub-interface's address gives its VLAN's connected prefix (DCIM row 1.5c), proven by a real ASA 9.20 capture; DHCP posture is not read"),
+			CapVLANDHCP:             Gap("K-02", "W4.2"),
+			CapIPv6:                 Gap("C-09", "W3.8"),
+			CapNeighborEdges:        Supplies(),
+			CapNeighborPosture:      Supplies(),
+			CapEndpointPeers:        Gap("K-04", "W4.8", "ARP is read as a fact only"),
+			CapAdmissionEvidence:    Gap("P-16", "W4.7"),
+			CapManagedSubjects:      Gap("K-05", "W4.9", "WLC access points and stack members"),
+			CapLBDependencies:       NotApplicable(naNotLB),
+			CapVPNCrypto:            Supplies("proven by REAL IOS `show crypto ipsec sa detail` and ASA IPsec and IKEv1 captures, plus the hand-written IKEv2 table; every row is placed on the interrogated device, UDP 500/4500, with the peer as vpn_peer_address (P-07, W1.5)"),
+			CapVPNTunnelEdges:       Gap("K-09", "W4.4", "the remote peer is vpn_peer_address metadata on the device's own VPN rows (W1.5); no tunnel edge yet"),
+			CapDeviceServedTLS:      Supplies("ASA: `show ssl` versions, the configured `ssl cipher` lists and one listener per interface WebVPN is enabled on, proven by a real ASA 9.20 capture"),
 			CapCertificateInventory: Gap("M-06", "W2.4", "no certificate is collected (P-13)"),
 			CapCollectionWarnings:   Supplies(),
 
@@ -120,7 +114,10 @@ func ciscoManifest() CollectorManifest {
 			ciscoExec("show inventory", "chassis model and serial; every other entry as an inventory item (PID, serial), stack members (DCIM row 2.4)"),
 			ciscoExec("show switch", "stack member numbers, roles and priorities (only when `show inventory` lists a stack)"),
 			ciscoExec("show interfaces", "interface state, MAC and bandwidth"),
+			ciscoExec(ciscoASAInterfaceCommand, "interface state, MAC, address with mask, VLAN and tunnel endpoints (ASA)"),
 			ciscoExec("show ip interface brief", "interface addresses"),
+			ciscoExec(ciscoIPInterfaceCommand, "each interface's VRF and secondary addresses (IOS, IOS-XE)"),
+			ciscoExec(ciscoIPv6InterfaceCommand, "each interface's global IPv6 addresses and VRF (IOS, IOS-XE)"),
 			ciscoExec("show vlan brief", "VLAN ids and names, and each VLAN's access ports"),
 			ciscoExec("show interfaces status", "each switch port's access VLAN or trunk, and its media type (read by column; the Name column is never read)"),
 			ciscoExec("show interfaces trunk", "each trunk's native VLAN and allowed VLAN list"),
@@ -137,12 +134,35 @@ func ciscoManifest() CollectorManifest {
 			ciscoExec("show crypto ikev1 sa detail", "IKEv1 security associations with the negotiated cipher and hash (ASA 8.4 and later)"),
 			ciscoExec("show crypto ikev2 sa", "IKEv2 security associations"),
 			ciscoExec("show ssl", "SSL/TLS versions and ciphers (ASA)"),
-			// Not an ASA exec command (`show running-config webvpn` is); listed
-			// because the collector sends it.
-			ciscoExec("show webvpn", "WebVPN service (ASA) — not a valid ASA exec command"),
+			ciscoExec("show webvpn", "WebVPN service (IOS)"),
+			{
+				Transport: TransportSSH, Method: "exec", Target: ciscoASACryptoMapCommand,
+				Purpose:   "crypto map entries: peer, proposals, PFS group and interface (ASA)",
+				Privilege: "privilege level 15, or a command privilege granting `show running-config`",
+			},
+			{
+				Transport: TransportSSH, Method: "exec", Target: ciscoASAIPsecCommand,
+				Purpose:   "IPsec proposals, transform sets and profiles (ASA)",
+				Privilege: "privilege level 15, or a command privilege granting `show running-config`",
+			},
+			{
+				Transport: TransportSSH, Method: "exec", Target: ciscoASAIKEv2Command,
+				Purpose:   "IKEv2 policies (ASA); pre-shared keys live in tunnel-group, which is not read",
+				Privilege: "privilege level 15, or a command privilege granting `show running-config`",
+			},
+			{
+				Transport: TransportSSH, Method: "exec", Target: ciscoASAIKEv1Command,
+				Purpose:   "IKEv1 policies (ASA); pre-shared keys live in tunnel-group, which is not read",
+				Privilege: "privilege level 15, or a command privilege granting `show running-config`",
+			},
+			{
+				Transport: TransportSSH, Method: "exec", Target: ciscoASAWebVPNCommand,
+				Purpose:   "the interfaces and port WebVPN listens on (ASA)",
+				Privilege: "privilege level 15, or a command privilege granting `show running-config`",
+			},
 			{
 				Transport: TransportSSH, Method: "exec", Target: "show running-config | include ssl cipher",
-				Purpose: "configured SSL cipher lists — the only running-config form the collector may run",
+				Purpose: "configured SSL cipher lists",
 				// The one privilege in this list that is certain: IOS restricts
 				// `show running-config` to level 15 unless a parser view or a
 				// `privilege exec` line grants it lower.
@@ -289,10 +309,14 @@ func paloAltoManifest() CollectorManifest {
 			panOp("<show><interface>all</interface></show>", "show interface all", "interfaces, addresses, VLAN tags, link state, the vsys that owns each interface"),
 			panOp("<show><arp><entry name='all'/></arp></show>", "show arp all", "layer-3 neighbours"),
 			panOp("<show><lldp><neighbors>all</neighbors></lldp></show>", "show lldp neighbors all", "layer-2 neighbours and edges"),
-			panConfigGet(panSSLDecryptXPath, "SSL decryption profiles"),
+			panConfigGet(panDecryptProfileXPath, "decryption profiles: TLS version range and weak ciphers"),
+			panConfigGet(panSharedDecryptProfileXPath, "shared decryption profiles"),
+			panConfigGet(panDecryptRulesXPath, "decryption rules: name, action, profile and type"),
+			panConfigGet(panForwardTrustXPath, "the name of the forward-trust certificate"),
+			panConfigGet(panTLSServiceXPath, "SSL/TLS service profiles: TLS version range and certificate name"),
+			panConfigGet(panSharedTLSServiceXPath, "shared SSL/TLS service profiles"),
 			panConfigGet(panIKEXPath, "IKE gateways and IKE / IPsec crypto profiles (the gateway's pre-shared key is decoded as presence only)"),
 			panConfigGet(panIPsecTunnelXPath, "IPsec tunnels: gateway, crypto profile and tunnel interface"),
-			panConfigGet(panSecurityRulesXPath, "security rules carrying an SSL-decrypt action"),
 			panConfigGet(panVsysXPath, "the operator's display name for each virtual system (only the name and display-name are read)"),
 		},
 	}

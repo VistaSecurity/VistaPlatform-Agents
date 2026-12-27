@@ -1,0 +1,10 @@
+Accept connections using SSLv3 or greater and negotiate to TLSv1 or greater
+Start connections using TLSv1.2 and negotiate to TLSv1.2 or greater
+SSL DH Group: group14 (2048-bit modulus, FIPS)
+SSL ECDH Group: group19 (256-bit EC)
+
+SSL trust-points:
+  Self-signed (RSA 2048 bits RSA-SHA256) certificate available
+  Self-signed (EC 256 bits ecdsa-with-SHA256) certificate available
+  Interface outside: LAB-SELF (RSA 2048 bits RSA-SHA256)
+Certificate authentication is not enabled

@@ -1,0 +1,11 @@
+<response status="success" code="19"><result total-count="1" count="1">
+  <ssl-tls-service-profile>
+    <entry name="TLS-PORTAL">
+      <protocol-settings>
+        <min-version>tls1-0</min-version>
+        <max-version>tls1-2</max-version>
+      </protocol-settings>
+      <certificate>LAB-PORTAL</certificate>
+    </entry>
+  </ssl-tls-service-profile>
+</result></response>

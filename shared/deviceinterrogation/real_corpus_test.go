@@ -553,8 +553,12 @@ func TestRealCorpus_NoOrphanFixtures(t *testing.T) {
 		}
 	}
 
+	labTest, err := os.ReadFile("lab_capture_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
 	root := filepath.Join("testdata", "real", "cisco")
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+	err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -564,6 +568,15 @@ func TestRealCorpus_NoOrphanFixtures(t *testing.T) {
 		rel, relErr := filepath.Rel(root, path)
 		if relErr != nil {
 			return relErr
+		}
+		// The lab captures (lab_*/<device>__<command>.txt) are read by command
+		// name in lab_capture_test.go, not through the table.
+		if strings.HasPrefix(rel, "lab_") {
+			_, command, _ := strings.Cut(strings.TrimSuffix(filepath.Base(rel), ".txt"), "__")
+			if command == "" || !strings.Contains(string(labTest), command) {
+				t.Errorf("fixture %s exists but lab_capture_test.go does not read it", path)
+			}
+			return nil
 		}
 		// rel is "<osFamily>/<file>" since fixtures are one level deep.
 		if !wired[filepath.ToSlash(rel)] {

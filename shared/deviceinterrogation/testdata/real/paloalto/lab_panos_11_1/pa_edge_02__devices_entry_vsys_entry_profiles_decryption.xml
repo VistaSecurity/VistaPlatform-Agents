@@ -1,0 +1,10 @@
+<response status="success" code="19"><result total-count="1" count="1">
+  <decryption>
+    <entry name="DEC-INBOUND">
+      <ssl-protocol-settings>
+        <min-version>tls1-2</min-version>
+        <max-version>tls1-3</max-version>
+      </ssl-protocol-settings>
+    </entry>
+  </decryption>
+</result></response>

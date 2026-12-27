@@ -28,6 +28,9 @@ func TestVirtualMACProtocol(t *testing.T) {
 		// Cisco GLBP — 0007.b400.xxyy.
 		{"00:07:b4:00:01:01", "glbp"},
 		{"00:07:b4:00:ff:04", "glbp"},
+		// FortiGate FGCP, the default group 0; Palo Alto HA, group 1.
+		{"00:09:0f:09:00:00", "fgcp"},
+		{"00:1b:17:00:01:12", "pan-ha"},
 
 		// Not virtual: a real Cisco chassis MAC from the same OUI as HSRP, the
 		// IANA OUI outside the VRRP block, HSRPv2's neighbour just below the
@@ -37,6 +40,9 @@ func TestVirtualMACProtocol(t *testing.T) {
 		{"00:00:5e:12:34:56", ""},
 		{"00:00:0c:9f:ef:ff", ""},
 		{"e8:ff:1e:d9:95:07", ""},
+		// Fortinet's and Palo Alto's own addresses beside those ranges.
+		{"00:09:0f:aa:bb:01", ""},
+		{"00:1b:17:01:01:12", ""},
 		{"28:cf:da:11:22:33", ""},
 		// Unusable input is not virtual either.
 		{"", ""},
