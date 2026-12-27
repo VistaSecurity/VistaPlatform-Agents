@@ -43,6 +43,8 @@ type vendorNetwork struct {
 	VLANs      []netVLAN
 	// ARP is the device's ARP table: evidence about OTHER hosts.
 	ARP []netARP
+	// WirelessLANs are the wireless networks the device configures.
+	WirelessLANs []ObservedWirelessLAN
 	// Contexts are the device's virtual device contexts (DCIM gap 1), each
 	// interface naming its own in netIface.Context.
 	Contexts []netContext
@@ -109,6 +111,8 @@ type netIface struct {
 	// Context names the virtual device context that owns the interface, one
 	// of vendorNetwork.Contexts; "" for none or not said.
 	Context string
+	// SSIDs are the wireless networks the interface serves as an access point.
+	SSIDs []string
 }
 
 // netAddr is one address configured on an interface: "198.51.100.2/24"
@@ -412,6 +416,10 @@ func (r *InterrogateResult) setNetwork(n *vendorNetwork, endpoint string) {
 		r.warnTruncated(endpoint, "ARP table", maxARPEntries)
 		n.ARP = n.ARP[:maxARPEntries]
 	}
+	if len(n.WirelessLANs) > maxNetWirelessLANs {
+		r.warnTruncated(endpoint, "Wireless networks", maxNetWirelessLANs)
+		n.WirelessLANs = n.WirelessLANs[:maxNetWirelessLANs]
+	}
 	if len(n.Contexts) > maxNetContexts {
 		r.warnTruncated(endpoint, "Virtual device contexts", maxNetContexts)
 		n.Contexts = n.Contexts[:maxNetContexts]
@@ -449,6 +457,9 @@ func (r *InterrogateResult) setNetwork(n *vendorNetwork, endpoint string) {
 		if c := boundName(ifc.Context); contexts[c] {
 			o.VirtualDeviceContext = c
 		}
+		if len(ifc.SSIDs) > 0 {
+			o.RFRole, o.SSIDs = "ap", append([]string(nil), ifc.SSIDs...)
+		}
 		if ifc.SpeedKbps > 0 {
 			kbps := ifc.SpeedKbps
 			o.SpeedKbps = &kbps
@@ -468,6 +479,7 @@ func (r *InterrogateResult) setNetwork(n *vendorNetwork, endpoint string) {
 	for _, v := range n.VLANs {
 		out.VLANs = append(out.VLANs, ObservedVLAN(v))
 	}
+	out.WirelessLANs = append(out.WirelessLANs, n.WirelessLANs...)
 	for _, e := range n.ARP {
 		if e.VRF != "" {
 			continue
@@ -537,6 +549,9 @@ func sanitizeNetwork(n *NetworkObservation) {
 		ifc := &n.Interfaces[i]
 		ifc.Name, ifc.Parent, ifc.LAG = text(ifc.Name), text(ifc.Parent), text(ifc.LAG)
 		ifc.VirtualDeviceContext = text(ifc.VirtualDeviceContext)
+		for j := range ifc.SSIDs {
+			ifc.SSIDs[j] = text(ifc.SSIDs[j])
+		}
 		for j := range ifc.Addresses {
 			ifc.Addresses[j].VRF = text(ifc.Addresses[j].VRF)
 		}
@@ -546,6 +561,10 @@ func sanitizeNetwork(n *NetworkObservation) {
 	}
 	for i := range n.VLANs {
 		n.VLANs[i].Name = text(n.VLANs[i].Name)
+	}
+	// An SSID is broadcast, but an operator can still paste a key into one.
+	for i := range n.WirelessLANs {
+		n.WirelessLANs[i].SSID = text(n.WirelessLANs[i].SSID)
 	}
 	for i := range n.ARP {
 		n.ARP[i].Interface = text(n.ARP[i].Interface)
@@ -576,6 +595,9 @@ func sanitizeNetwork(n *NetworkObservation) {
 		nb.RemotePortDescr, nb.RemoteSystemName = text(nb.RemotePortDescr), text(nb.RemoteSystemName)
 	}
 }
+
+// maxNetWirelessLANs bounds the wireless networks one device reports.
+const maxNetWirelessLANs = 512
 
 // maxNetNeighbors bounds the neighbour rows one interrogation reports.
 const maxNetNeighbors = 1024

@@ -33,8 +33,12 @@ type NetworkObservation struct {
 	Producer   string              `json:"producer,omitempty"`
 	Interfaces []ObservedInterface `json:"interfaces,omitempty"`
 	VLANs      []ObservedVLAN      `json:"vlans,omitempty"`
-	Prefixes   []ObservedPrefix    `json:"prefixes,omitempty"`
-	ARP        []ObservedARPEntry  `json:"arp,omitempty"`
+	// WirelessLANs are the wireless networks the device itself configures (a
+	// FortiWiFi's or a FortiGate's virtual access points); the interface that
+	// serves one names it in ObservedInterface.SSIDs.
+	WirelessLANs []ObservedWirelessLAN `json:"wireless_lans,omitempty"`
+	Prefixes     []ObservedPrefix      `json:"prefixes,omitempty"`
+	ARP          []ObservedARPEntry    `json:"arp,omitempty"`
 	// Tunnels are the device's VPN tunnels with their IKE / IPsec proposals
 	// (DCIM row 4.3), filed by inventory-service beside the interfaces.
 	Tunnels []ObservedTunnel `json:"tunnels,omitempty"`
@@ -81,7 +85,7 @@ type ObservedVirtualDeviceContext struct {
 
 // Empty reports whether there is nothing to record.
 func (n *NetworkObservation) Empty() bool {
-	return n == nil || (len(n.Interfaces) == 0 && len(n.VLANs) == 0 && len(n.Prefixes) == 0 && len(n.ARP) == 0 && len(n.Tunnels) == 0 &&
+	return n == nil || (len(n.WirelessLANs) == 0 && len(n.Interfaces) == 0 && len(n.VLANs) == 0 && len(n.Prefixes) == 0 && len(n.ARP) == 0 && len(n.Tunnels) == 0 &&
 		len(n.Neighbors) == 0 && len(n.VirtualDeviceContexts) == 0 && !n.HasHardware() && !n.HasPower())
 }
 
@@ -122,7 +126,7 @@ type ObservedInterface struct {
 	Addresses    []ObservedAddress `json:"addresses,omitempty"`
 	// RFRole and SSIDs are an access point's radio and the wireless LANs it
 	// serves (DCIM row 4.4). UniFi carries them on its own net.interfaces
-	// items; the vendor-CLI collectors that produce this type set neither.
+	// items; of the collectors that produce this type only Fortinet sets them.
 	RFRole string   `json:"rf_role,omitempty"`
 	SSIDs  []string `json:"ssids,omitempty"`
 	// VirtualDeviceContext names the context that owns the interface (DCIM
@@ -139,6 +143,17 @@ type ObservedAddress struct {
 	VRF        string `json:"vrf,omitempty"`
 	Source     string `json:"source,omitempty"`
 	Assignment string `json:"assignment,omitempty"`
+}
+
+// ObservedWirelessLAN mirrors identity.ObservedWirelessLAN, posture only:
+// PSKPresent says a key is configured, and no field can hold one. The platform
+// names the controller; a device does not know its own asset id.
+type ObservedWirelessLAN struct {
+	SSID       string `json:"ssid"`
+	AuthType   string `json:"auth_type,omitempty"`
+	AuthCipher string `json:"auth_cipher,omitempty"`
+	VLAN       int    `json:"vlan,omitempty"`
+	PSKPresent bool   `json:"psk_present,omitempty"`
 }
 
 // ObservedPrefix mirrors identity.ObservedPrefix.

@@ -104,7 +104,16 @@ func (c *fortinetClient) fortinetCollectOps(ctx context.Context, result *Interro
 
 	// As objects (fortinet_network.go), no longer the net.interfaces /
 	// net.vlans facts.
-	result.setNetwork(fortinetNetwork(configured, running, arp), "/api/v2/cmdb/system/interface")
+	network := fortinetNetwork(configured, running, arp)
+	// The wireless networks of a FortiWiFi's radio or of the FortiAPs a
+	// FortiGate controls. A model with no wireless controller answers 404,
+	// which is an answer (none) and not a gap in the collection.
+	if vaps, err := c.getResults(ctx, fortinetVAPPath); err == nil {
+		network.addFortinetWireless(vaps)
+	} else if ClassifyWarningReason(err) != WarningNotSupported {
+		result.warn(fortinetVAPPath, err, "Wireless networks not collected")
+	}
+	result.setNetwork(network, "/api/v2/cmdb/system/interface")
 
 	// --- routing, as one integer -----------------------------------------
 	if routes, err := c.getMonitorResults(ctx, "/api/v2/monitor/router/ipv4"); err != nil {

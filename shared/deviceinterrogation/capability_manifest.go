@@ -242,6 +242,7 @@ func fortinetManifest() CollectorManifest {
 			fortinetGet("/api/v2/monitor/system/status", "model, serial, FortiOS version"),
 			fortinetGet("/api/v2/cmdb/system/status", "legacy compatibility fallback for model, serial and FortiOS version"),
 			fortinetGet("/api/v2/cmdb/system/interface", "configured interfaces, addresses, VLAN tags and the VDOM that owns each interface"),
+			fortinetGet("/api/v2/cmdb/wireless-controller/vap", "wireless networks: SSID, security mode, cipher, VLAN and whether a key is set; never the key"),
 			fortinetGet("/api/v2/monitor/system/interface", "link state and negotiated speed"),
 			fortinetGet("/api/v2/monitor/router/ipv4", "distinct next hops, counted; nothing else is kept"),
 			fortinetGet("/api/v2/monitor/network/arp", "ARP table: evidence about other hosts, never an asset of its own"),
