@@ -1,0 +1,7 @@
+crypto ikev2 policy 10
+ encryption aes-256
+ integrity sha256
+ group 19
+ prf sha256
+ lifetime seconds 28800
+crypto ikev2 enable outside

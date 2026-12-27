@@ -1,0 +1,11 @@
+ IPv4 Crypto IKEv2  SA 
+
+Tunnel-id Local                 Remote                fvrf/ivrf            Status 
+1         10.61.2.12/500        10.61.2.11/500        none/none            IN-NEG 
+      Encr: Unknown - 0, PRF: Unknown - 0, Hash: None, DH Grp:0, Auth sign: Unknown - 0, Auth verify: Unknown - 0
+      Life/Active Time: 86400/0 sec
+      CE id: 0, Session-id: 0
+      Local spi: 36DFC111013CA5FD       Remote spi: 0000000000000000
+
+ IPv6 Crypto IKEv2  SA 
+

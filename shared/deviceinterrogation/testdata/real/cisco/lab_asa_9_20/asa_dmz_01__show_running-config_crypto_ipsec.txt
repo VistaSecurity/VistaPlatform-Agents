@@ -1,0 +1,5 @@
+crypto ipsec ikev1 transform-set TS-LEGACY esp-aes esp-sha-hmac 
+crypto ipsec ikev2 ipsec-proposal PROP-AES256
+ protocol esp encryption aes-256
+ protocol esp integrity sha-256
+crypto ipsec security-association pmtu-aging infinite

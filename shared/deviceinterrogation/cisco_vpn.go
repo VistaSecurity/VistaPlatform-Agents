@@ -3,6 +3,7 @@ package deviceinterrogation
 import (
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -177,17 +178,20 @@ func ciscoAESName(bits int, mode string) string {
 }
 
 // ciscoTransformHash maps an ESP integrity token to its catalogue code, or "".
+//
+// ASA 9.x writes the SHA-2 tokens with a hyphen, esp-sha-256-hmac; IOS does
+// not.
 func ciscoTransformHash(tok string) string {
 	switch tok {
 	case "esp-md5-hmac", "ah-md5-hmac":
 		return cryptoparse.HashMD5
 	case "esp-sha-hmac", "ah-sha-hmac":
 		return cryptoparse.HashSHA1
-	case "esp-sha256-hmac", "ah-sha256-hmac":
+	case "esp-sha256-hmac", "ah-sha256-hmac", "esp-sha-256-hmac", "ah-sha-256-hmac":
 		return cryptoparse.HashSHA256
-	case "esp-sha384-hmac", "ah-sha384-hmac":
+	case "esp-sha384-hmac", "ah-sha384-hmac", "esp-sha-384-hmac", "ah-sha-384-hmac":
 		return cryptoparse.HashSHA384
-	case "esp-sha512-hmac", "ah-sha512-hmac":
+	case "esp-sha512-hmac", "ah-sha512-hmac", "esp-sha-512-hmac", "ah-sha-512-hmac":
 		return cryptoparse.HashSHA512
 	}
 	return ""
@@ -359,6 +363,19 @@ func (c *ciscoSSHClient) parseCryptoMap(output string) []ciscoCryptoConfig {
 		}
 	}
 	flush()
+
+	// A tunnel-protection map is printed twice: the profile it is made from,
+	// with no peer, and an instance for each peer. The profile is a tunnel of
+	// its own only while it has no instance.
+	peered := map[string]bool{}
+	for _, cfg := range configs {
+		if cfg.PeerAddress != "" {
+			peered[cfg.Name] = true
+		}
+	}
+	configs = slices.DeleteFunc(configs, func(cfg ciscoCryptoConfig) bool {
+		return cfg.PeerAddress == "" && peered[cfg.Name] && ciscoTunnelHeadRE.MatchString(cfg.Name)
+	})
 
 	for i := range configs {
 		configs[i].Port = ciscoVPNPort(false, 0)
@@ -713,12 +730,18 @@ var (
 func (c *ciscoSSHClient) parseIKEv2SA(output string) []ciscoCryptoConfig {
 	var configs []ciscoCryptoConfig
 	var current *ciscoCryptoConfig
+	noGroup := false // the row says "DH Grp:0"
 
 	flush := func() {
-		if current != nil {
+		// "DH Grp:0" with no cipher is a negotiation still in progress
+		// (IOS-XE also prints "Encr: Unknown - 0" and status IN-NEG),
+		// usually to a peer that is not answering. Nothing was agreed, so
+		// there is no association to report; the configured tunnel is
+		// reported from the crypto map.
+		if current != nil && (!noGroup || current.CipherSuite != "") {
 			configs = append(configs, *current)
-			current = nil
 		}
+		current, noGroup = nil, false
 	}
 	open := func(local, remote string, status string) {
 		flush()
@@ -792,7 +815,9 @@ func (c *ciscoSSHClient) parseIKEv2SA(output string) []ciscoCryptoConfig {
 		if m := ciscoIKEv2DHRE.FindStringSubmatch(trimmed); m != nil {
 			// The negotiated group: the key exchange is derived from it in
 			// convertCryptoConfigToAsset, as a catalogue code.
-			current.DiffieGroup = "Group " + m[1]
+			if noGroup = m[1] == "0"; !noGroup {
+				current.DiffieGroup = "Group " + m[1]
+			}
 		}
 	}
 	flush()

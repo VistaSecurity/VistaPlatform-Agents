@@ -1,6 +1,7 @@
 package deviceinterrogation
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -33,6 +34,9 @@ type panNetIfnet struct {
 	Tag  string `xml:"tag"`
 	Fwd  string `xml:"fwd"`
 	Vsys string `xml:"vsys"`
+	// Every address after the first, and the IPv6 ones.
+	Addr  []string `xml:"addr>member"`
+	Addr6 []string `xml:"addr6>member"`
 }
 
 // panVsys is the context <vsys> names: "vsys<N>" and N, ok false for 0, an
@@ -164,8 +168,10 @@ func panNetwork(body string, info panSystemInfo, arpBody string) (*vendorNetwork
 					ifc.Context = vsys
 					n.addContext(vsys, id, true)
 				}
-				if a := netAddressFromCIDR(panNormalizeCIDR(e.IP)); a != "" {
-					ifc.Addresses = append(ifc.Addresses, netAddr{Address: a, VRF: vrf})
+				for _, addr := range slices.Concat([]string{e.IP}, e.Addr, e.Addr6) {
+					if a := netAddressFromCIDR(panNormalizeCIDR(addr)); a != "" && !slices.Contains(ifc.Addresses, netAddr{Address: a, VRF: vrf}) {
+						ifc.Addresses = append(ifc.Addresses, netAddr{Address: a, VRF: vrf})
+					}
 				}
 				// Tag 0 is an untagged interface, not VLAN 0.
 				if tag, err := strconv.Atoi(strings.TrimSpace(e.Tag)); err == nil && tag >= 1 && tag <= 4094 {

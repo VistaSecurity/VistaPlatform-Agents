@@ -147,11 +147,16 @@ func ciscoCollectOps(ctx context.Context, result *InterrogateResult, run ciscoRu
 	// handed to the platform as result.Network (cisco_network.go), which the
 	// identity engine writes as interfaces, IP addresses, prefixes and VLANs.
 	network := ciscoNetworkInputs{osName: osName}
-	if out, ok := ciscoRun(ctx, result, run, "show interfaces", "Interface state and speed not collected"); ok {
+	if osName == "ASA" {
+		ciscoCollectASAInterfaces(ctx, result, run, &network)
+	} else if out, ok := ciscoRun(ctx, result, run, "show interfaces", "Interface state and speed not collected"); ok {
 		network.interfaces = out
 		network.merged = ciscoParseInterfaces(out)
 	}
-	if out, ok := ciscoRun(ctx, result, run, ciscoBriefCommand(osName), "Interface addresses not collected"); ok {
+	// On ASA the brief adds nothing to `show interface` but the appliance's own
+	// backplane, so it is asked only when that gave nothing.
+	if osName == "ASA" && len(network.merged) > 0 {
+	} else if out, ok := ciscoRun(ctx, result, run, ciscoBriefCommand(osName), "Interface addresses not collected"); ok {
 		network.merged = ciscoMergeBriefInterfaces(network.merged, ciscoParseIPInterfaceBrief(out))
 	}
 	if out, ok := ciscoRun(ctx, result, run, "show vlan brief", "VLANs not collected"); ok {

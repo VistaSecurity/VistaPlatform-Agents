@@ -103,7 +103,7 @@ type panResponse struct {
 //
 // Only the keygen `<key>` is bound positionally here. A `type=config&action=get`
 // response does NOT echo the queried xpath: PAN-OS returns the sub-tree rooted
-// at the LAST node of the xpath, so `<result>` holds `<ssl-decrypt>` or
+// at the LAST node of the xpath, so `<result>` holds `<decryption>` or
 // `<rules>` directly. Modelling it as `<result><config><devices>…` — the shape
 // the xpath is written in — bound nothing, and both extractors returned an
 // empty slice on every real device while the interrogation reported success.
@@ -112,44 +112,6 @@ type panResponse struct {
 type panResult struct {
 	XMLName xml.Name `xml:"result"`
 	Key     string   `xml:"key"`
-}
-
-// panRules represents the security rules collection.
-type panRules struct {
-	XMLName xml.Name       `xml:"rules"`
-	Entry   []panRuleEntry `xml:"entry"`
-}
-
-// panRuleEntry represents a single security rule.
-type panRuleEntry struct {
-	XMLName xml.Name `xml:"entry"`
-	Name    string   `xml:"name,attr"`
-	SSL     panSSL   `xml:"ssl"`
-}
-
-// panSSL represents SSL settings in a rule.
-type panSSL struct {
-	XMLName xml.Name `xml:"ssl"`
-	Decrypt string   `xml:"decrypt"`
-}
-
-// panSSLDecrypt represents the ssl-decrypt profiles collection.
-type panSSLDecrypt struct {
-	XMLName xml.Name             `xml:"ssl-decrypt"`
-	Entry   []panSSLDecryptEntry `xml:"entry"`
-}
-
-// panSSLDecryptEntry represents a single SSL-decrypt profile.
-type panSSLDecryptEntry struct {
-	XMLName     xml.Name       `xml:"entry"`
-	Name        string         `xml:"name,attr"`
-	Certificate panCertificate `xml:"certificate"`
-}
-
-// panCertificate represents certificate configuration.
-type panCertificate struct {
-	XMLName xml.Name `xml:"certificate"`
-	CA      string   `xml:"ca"`
 }
 
 // panFindElements decodes every element with local name `name` that appears
@@ -288,35 +250,11 @@ func (c *panClient) interrogate(ctx context.Context) (*InterrogateResult, error)
 	// paloalto_vpn.go). Non-fatal.
 	c.collectPanTunnels(ctx, result)
 
-	// SSL decrypt profiles (non-fatal).
-	if profiles, err := c.getSSLDecryptProfiles(ctx); err != nil {
-		result.warn(panSSLDecryptXPath, err, "SSL decryption profiles not collected")
-	} else {
-		for _, profile := range profiles {
-			result.Assets = append(result.Assets, c.convertSSLDecryptProfileToAsset(profile))
-		}
-	}
-
-	// Security rules carrying an SSL-decrypt action (non-fatal).
-	if rules, err := c.getSecurityRules(ctx); err != nil {
-		result.warn(panSecurityRulesXPath, err, "SSL-decrypting security rules not collected")
-	} else {
-		for _, rule := range rules {
-			if rule.SSL.Decrypt != "" {
-				result.Assets = append(result.Assets, c.convertSecurityRuleToAsset(rule))
-			}
-		}
-	}
+	// Decryption and TLS service profiles (paloalto_decrypt.go). Non-fatal.
+	c.collectPanTLS(ctx, result)
 
 	return result, nil
 }
-
-// The config xpaths this collector reads. Named because they are also the
-// endpoint a collection warning reports when the read fails.
-const (
-	panSSLDecryptXPath    = "/config/devices/entry/network/profiles/ssl-decrypt"
-	panSecurityRulesXPath = "/config/devices/entry/vsys/entry/rulebase/security/rules"
-)
 
 // getAPIKey authenticates via the keygen endpoint and stores the API key.
 func (c *panClient) getAPIKey(ctx context.Context) error {
@@ -410,72 +348,6 @@ func (c *panClient) getLLDPNeighbors(ctx context.Context) (string, error) {
 	return c.panOpCommand(ctx, "<show><lldp><neighbors>all</neighbors></lldp></show>")
 }
 
-// getSSLDecryptProfiles retrieves SSL-decrypt profiles.
-func (c *panClient) getSSLDecryptProfiles(ctx context.Context) ([]panSSLDecryptEntry, error) {
-	xpath := panSSLDecryptXPath
-	apiURL := fmt.Sprintf("%s/api/?type=config&action=get&xpath=%s", c.baseURL, url.QueryEscape(xpath))
-
-	resp, err := c.apiRequest(ctx, "GET", apiURL)
-	if err != nil {
-		return nil, err
-	}
-
-	var panosResp panResponse
-	if err := xml.NewDecoder(strings.NewReader(resp)).Decode(&panosResp); err != nil {
-		return nil, fmt.Errorf("failed to decode SSL decrypt profiles response: %w", err)
-	}
-
-	if panosResp.Status != "success" {
-		return nil, panAPIError(panosResp.Code, "SSL decrypt profiles request")
-	}
-
-	// PAN-OS roots the result at the last xpath node, i.e. <result><ssl-decrypt>.
-	blocks, err := panFindElements[panSSLDecrypt](resp, "ssl-decrypt")
-	if err != nil {
-		return nil, err
-	}
-	var profiles []panSSLDecryptEntry
-	for _, b := range blocks {
-		profiles = append(profiles, b.Entry...)
-	}
-
-	return profiles, nil
-}
-
-// getSecurityRules retrieves security rules with SSL settings.
-func (c *panClient) getSecurityRules(ctx context.Context) ([]panRuleEntry, error) {
-	xpath := panSecurityRulesXPath
-	apiURL := fmt.Sprintf("%s/api/?type=config&action=get&xpath=%s", c.baseURL, url.QueryEscape(xpath))
-
-	resp, err := c.apiRequest(ctx, "GET", apiURL)
-	if err != nil {
-		return nil, err
-	}
-
-	var panosResp panResponse
-	if err := xml.NewDecoder(strings.NewReader(resp)).Decode(&panosResp); err != nil {
-		return nil, fmt.Errorf("failed to decode security rules response: %w", err)
-	}
-
-	if panosResp.Status != "success" {
-		return nil, panAPIError(panosResp.Code, "security rules request")
-	}
-
-	// PAN-OS roots the result at the last xpath node, i.e. <result><rules>.
-	// A device with several vsys returns one <rules> block per match, so every
-	// block contributes — taking only the first would silently drop the rest.
-	blocks, err := panFindElements[panRules](resp, "rules")
-	if err != nil {
-		return nil, err
-	}
-	var rules []panRuleEntry
-	for _, b := range blocks {
-		rules = append(rules, b.Entry...)
-	}
-
-	return rules, nil
-}
-
 // panAPIKeyHeader is the PAN-OS XML API's header form of the API key, accepted
 // since PAN-OS 9.0 and equivalent to the `key=` query parameter.
 const panAPIKeyHeader = "X-PAN-KEY"
@@ -517,49 +389,4 @@ func (c *panClient) apiRequest(ctx context.Context, method, apiURL string) (stri
 	}
 
 	return string(bodyBytes), nil
-}
-
-// convertSSLDecryptProfileToAsset converts an SSL-decrypt profile to a CryptoAsset.
-func (c *panClient) convertSSLDecryptProfileToAsset(profile panSSLDecryptEntry) CryptoAsset {
-	// profile.Name is the admin-chosen config-object label, not a hostname —
-	// kept for display under "profile_name" below, only promoted to Hostname
-	// when it is DNS-valid.
-	return CryptoAsset{
-		Hostname:  canonicalHostnameOrEmpty(profile.Name),
-		Protocol:  "TLS",
-		Port:      443, // Default HTTPS port
-		AssetType: "firewall",
-		Metadata: map[string]interface{}{
-			"profile_name":   profile.Name,
-			"profile_type":   "ssl-decrypt",
-			"certificate_ca": profile.Certificate.CA,
-		},
-		// NOTE: both source copies hardcoded ProtocolVersion = "TLS 1.2" here,
-		// but the PAN-OS ssl-decrypt profile config doesn't report a negotiated
-		// TLS version — it's genuinely unknown from this data. Leaving
-		// ProtocolVersion unset (nil) rather than fabricating "TLS 1.2", per the
-		// pointer-optional contract. See issue #443 item 2.
-	}
-}
-
-// convertSecurityRuleToAsset converts a security rule with SSL settings to a CryptoAsset.
-func (c *panClient) convertSecurityRuleToAsset(rule panRuleEntry) CryptoAsset {
-	// rule.Name is the admin-chosen rule label, not a hostname — kept for
-	// display under "rule_name" below, only promoted to Hostname when it is
-	// DNS-valid.
-	return CryptoAsset{
-		Hostname:  canonicalHostnameOrEmpty(rule.Name),
-		Protocol:  "TLS",
-		Port:      443, // Default HTTPS port
-		AssetType: "firewall",
-		Metadata: map[string]interface{}{
-			"rule_name":   rule.Name,
-			"ssl_decrypt": rule.SSL.Decrypt,
-		},
-		// NOTE: both source copies hardcoded ProtocolVersion = "TLS 1.2" here,
-		// but a security rule's ssl-decrypt action doesn't report a negotiated
-		// TLS version — it's genuinely unknown from this data. Leaving
-		// ProtocolVersion unset (nil) rather than fabricating "TLS 1.2", per the
-		// pointer-optional contract. See issue #443 item 2.
-	}
 }

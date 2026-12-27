@@ -62,16 +62,29 @@ var ciscoAllowedCommands = []string{
 	"show crypto isakmp policy", // IOS: the ISAKMP protection suites only, never `crypto isakmp key`
 	"show running-config | include ssl cipher",
 	"show ssl",
+	// ASA's VPN and WebVPN configuration (cisco_asa.go): algorithm names,
+	// peers and interface names. Pre-shared keys are in `tunnel-group`, which
+	// none of these prints.
+	"show running-config crypto map",
+	"show running-config crypto ipsec",
+	"show running-config crypto ikev2",
+	"show running-config crypto ikev1",
+	"show running-config webvpn | include ^ enable|^ port",
 	"show version",
 	"show webvpn",
 	// ops facts and topology (cisco_ops.go)
 	"show cdp neighbors detail",
 	"show interfaces",
+	"show interface", // ASA
 	"show inventory",
 	"show ip arp",
 	"show arp", // IOS-XR and ASA
 	"show ip interface brief",
 	"show interface ip brief", // ASA
+	// VRFs, secondary and IPv6 addresses (cisco_addresses.go; IOS, IOS-XE).
+	// Per-interface IP settings; the Description line is never read.
+	"show ip interface",
+	"show ipv6 interface",
 	"show lldp neighbors detail",
 	"show vlan brief",
 	// switch-port VLAN posture (cisco_network.go, DCIM row 1.5c). Neither

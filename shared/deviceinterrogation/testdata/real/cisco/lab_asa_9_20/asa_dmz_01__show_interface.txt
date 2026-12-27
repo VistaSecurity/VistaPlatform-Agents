@@ -1,0 +1,107 @@
+Interface Management0/0 "management", is up, line protocol is up
+  Hardware is net_ena, BW 10000 Mbps, DLY 10 usec
+	Auto-Duplex(Full-duplex), Auto-Speed(10000 Mbps)
+	Input flow control is unsupported, output flow control is unsupported
+	MAC address 0aff.d86a.1a83, MTU 1500
+	IP address 10.61.1.13, subnet mask 255.255.255.0
+	1755 packets input, 211905 bytes, 0 no buffer
+	Received 0 broadcasts, 0 runts, 0 giants
+	0 input errors, 0 CRC, 0 frame, 0 overrun, 0 ignored, 0 abort
+	0 pause input, 0 resume input
+	0 L2 decode drops
+	1930 packets output, 308731 bytes, 0 underruns
+	0 pause output, 0 resume output
+	0 output errors, 0 collisions, 0 interface resets
+	0 late collisions, 0 deferred
+	0 output decode drops
+	0 input reset drops, 0 output reset drops
+	input queue (blocks free curr/low): hardware (0/0)
+	output queue (blocks free curr/low): hardware (0/0)
+  Traffic Statistics for "management":
+	1755 packets input, 187335 bytes
+	1930 packets output, 281711 bytes
+	24 packets dropped
+      1 minute input rate 8 pkts/sec,  788 bytes/sec
+      1 minute output rate 8 pkts/sec,  1331 bytes/sec
+      1 minute drop rate, 0 pkts/sec
+      5 minute input rate 2 pkts/sec,  301 bytes/sec
+      5 minute output rate 3 pkts/sec,  470 bytes/sec
+      5 minute drop rate, 0 pkts/sec
+	Management-only interface. Blocked 0 through-the-device packets
+
+Interface TenGigabitEthernet0/0 "outside", is up, line protocol is up
+  Hardware is net_ena, BW 10000 Mbps, DLY 10 usec
+	Auto-Duplex(Full-duplex), Auto-Speed(10000 Mbps)
+	Input flow control is unsupported, output flow control is unsupported
+	MAC address 0aff.d667.a2ff, MTU 1500
+	IP address 10.61.2.13, subnet mask 255.255.255.0
+	77 packets input, 11574 bytes, 0 no buffer
+	Received 0 broadcasts, 0 runts, 0 giants
+	0 input errors, 0 CRC, 0 frame, 0 overrun, 0 ignored, 0 abort
+	0 pause input, 0 resume input
+	0 L2 decode drops
+	60 packets output, 7957 bytes, 0 underruns
+	0 pause output, 0 resume output
+	0 output errors, 0 collisions, 0 interface resets
+	0 late collisions, 0 deferred
+	0 output decode drops
+	0 input reset drops, 0 output reset drops
+	input queue (blocks free curr/low): hardware (0/0)
+	output queue (blocks free curr/low): hardware (0/0)
+  Traffic Statistics for "outside":
+	77 packets input, 10496 bytes
+	60 packets output, 7117 bytes
+	13 packets dropped
+      1 minute input rate 0 pkts/sec,  4 bytes/sec
+      1 minute output rate 0 pkts/sec,  4 bytes/sec
+      1 minute drop rate, 0 pkts/sec
+      5 minute input rate 0 pkts/sec,  34 bytes/sec
+      5 minute output rate 0 pkts/sec,  22 bytes/sec
+      5 minute drop rate, 0 pkts/sec
+Interface TenGigabitEthernet0/1 "inside", is up, line protocol is up
+  Hardware is net_ena, BW 10000 Mbps, DLY 10 usec
+	Auto-Duplex(Full-duplex), Auto-Speed(10000 Mbps)
+	Input flow control is unsupported, output flow control is unsupported
+	MAC address 0aff.caf5.f06f, MTU 1500
+	IP address 10.61.13.10, subnet mask 255.255.255.0
+	11 packets input, 462 bytes, 0 no buffer
+	Received 0 broadcasts, 0 runts, 0 giants
+	0 input errors, 0 CRC, 0 frame, 0 overrun, 0 ignored, 0 abort
+	0 pause input, 0 resume input
+	0 L2 decode drops
+	19 packets output, 822 bytes, 0 underruns
+	0 pause output, 0 resume output
+	0 output errors, 0 collisions, 0 interface resets
+	0 late collisions, 0 deferred
+	0 output decode drops
+	0 input reset drops, 0 output reset drops
+	input queue (blocks free curr/low): hardware (0/0)
+	output queue (blocks free curr/low): hardware (0/0)
+  Traffic Statistics for "inside":
+	11 packets input, 308 bytes
+	13 packets output, 364 bytes
+	0 packets dropped
+      1 minute input rate 0 pkts/sec,  0 bytes/sec
+      1 minute output rate 0 pkts/sec,  0 bytes/sec
+      1 minute drop rate, 0 pkts/sec
+      5 minute input rate 0 pkts/sec,  0 bytes/sec
+      5 minute output rate 0 pkts/sec,  0 bytes/sec
+      5 minute drop rate, 0 pkts/sec
+Interface TenGigabitEthernet0/1.130 "users", is up, line protocol is up
+  Hardware is net_ena, BW 10000 Mbps, DLY 10 usec
+	VLAN identifier 130
+	MAC address 0aff.caf5.f06f, MTU 1500
+	IP address 10.71.130.1, subnet mask 255.255.255.0
+  Traffic Statistics for "users":
+	0 packets input, 0 bytes
+	3 packets output, 84 bytes
+	0 packets dropped
+Interface TenGigabitEthernet0/1.131 "servers", is up, line protocol is up
+  Hardware is net_ena, BW 10000 Mbps, DLY 10 usec
+	VLAN identifier 131
+	MAC address 0aff.caf5.f06f, MTU 1500
+	IP address 10.71.131.1, subnet mask 255.255.255.0
+  Traffic Statistics for "servers":
+	0 packets input, 0 bytes
+	3 packets output, 84 bytes
+	0 packets dropped

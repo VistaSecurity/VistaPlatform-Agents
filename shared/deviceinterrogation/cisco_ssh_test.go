@@ -43,7 +43,9 @@ type fakeCiscoConfig struct {
 	ignorePagerOff     bool          // keep paging after `terminal length 0`
 	execPagerHangs     bool          // exec: page and then wait forever
 	execNoExitStatus   bool          // exec: close without sending an exit status
+	shellStartsUser    bool          // a shell starts in user EXEC, an exec channel at startLevel (ASA without auto-enable)
 	execHangs          bool          // exec: accept the command and never answer
+	execEndsConnection time.Duration // >0: close the CONNECTION this long after answering one exec, as IOS-XE does
 	ptyHangs           bool          // never answer a pty-req (the client blocks on it)
 	hostname           string
 	serverVersion      string            // SSH identification string; "" = x/crypto's default
@@ -62,6 +64,7 @@ type fakeCisco struct {
 	shellLines     []string // every line written to a shell, except at a password prompt
 	enableAttempts []string // what was typed at the enable password prompt
 	shells         sync.WaitGroup
+	execServed     map[net.Conn]bool // connections that have answered an exec
 }
 
 // waitForShells blocks until every shell the fake served has ended, so what it
@@ -195,12 +198,12 @@ func (f *fakeCisco) serve(conn net.Conn, server *ssh.ServerConfig) {
 		if err != nil {
 			continue
 		}
-		go f.session(ch, chReqs)
+		go f.session(conn, ch, chReqs)
 	}
 	_ = sconn.Wait()
 }
 
-func (f *fakeCisco) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
+func (f *fakeCisco) session(conn net.Conn, ch ssh.Channel, reqs <-chan *ssh.Request) {
 	for req := range reqs {
 		switch req.Type {
 		case "pty-req", "env", "window-change":
@@ -219,7 +222,7 @@ func (f *fakeCisco) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 				continue
 			}
 			_ = req.Reply(true, nil)
-			go f.exec(ch, payload.Command)
+			go f.exec(conn, ch, payload.Command)
 		case "shell":
 			_ = req.Reply(true, nil)
 			f.shells.Add(1)
@@ -235,9 +238,23 @@ func (f *fakeCisco) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 	}
 }
 
-func (f *fakeCisco) exec(ch ssh.Channel, command string) {
+func (f *fakeCisco) exec(conn net.Conn, ch ssh.Channel, command string) {
 	if f.cfg.execHangs {
 		return
+	}
+	if f.cfg.execEndsConnection > 0 {
+		f.mu.Lock()
+		served := f.execServed[conn]
+		if f.execServed == nil {
+			f.execServed = map[net.Conn]bool{}
+		}
+		f.execServed[conn] = true
+		f.mu.Unlock()
+		if served {
+			_ = ch.Close() // accepted, never answered: the connection is ending
+			return
+		}
+		defer time.AfterFunc(f.cfg.execEndsConnection, func() { _ = conn.Close() })
 	}
 	out := f.respond(command, f.cfg.startLevel)
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
@@ -257,6 +274,9 @@ func (f *fakeCisco) exec(ch ssh.Channel, command string) {
 func (f *fakeCisco) shell(ch ssh.Channel) {
 	defer func() { _ = ch.Close() }()
 	level := f.cfg.startLevel
+	if f.cfg.shellStartsUser {
+		level = 1
+	}
 	pagerOff := false
 	prompt := func() string {
 		if level >= 15 {
@@ -649,6 +669,39 @@ func TestCiscoSSH_ExecWithoutExitStatusIsNotAFailure(t *testing.T) {
 	}
 }
 
+// IOS and IOS-XE serve one exec per connection and then close the connection.
+// Seen on a Catalyst 8000V (IOS-XE 17.15.7): only `show version` was collected.
+// The two delays are the two ways the end is met: before the second command is
+// sent, and while it is starting.
+func TestCiscoSSH_ConnectionEndsAfterOneExec(t *testing.T) {
+	for name, delay := range map[string]time.Duration{"at once": time.Microsecond, "during the next command": 80 * time.Millisecond} {
+		for _, level := range []int{1, 15} {
+			t.Run(name+" level "+strconv.Itoa(level), func(t *testing.T) {
+				f := startFakeCisco(t, fakeCiscoConfig{
+					password: fakeCiscoPW, enableSecret: "en-9c1f7a", startLevel: level, execEndsConnection: delay,
+					outputs: fakeCiscoOutputs(t), userLevelResponses: fakeCiscoUserLevel(t),
+				})
+				result, err := interrogateFake(t, f, Credentials{Username: "netops", Password: fakeCiscoPW, Custom: map[string]interface{}{ciscoCredEnableSecret: "en-9c1f7a"}})
+				if err != nil {
+					t.Fatalf("interrogate: %v", err)
+				}
+				if !hasFact(result, factOSName) || !contains(vpnPeers(result), "198.51.100.2") {
+					t.Errorf("collected facts %v, peers %v", factKeys(result), vpnPeers(result))
+				}
+				for _, w := range result.Warnings {
+					if w.Reason == WarningPermissionDenied || strings.Contains(w.Detail, "session") {
+						t.Errorf("warning %+v", w)
+					}
+				}
+				if n := len(f.snapshot(&f.passwordsSeen)); n != 2 {
+					t.Errorf("%d logins, want 2: one before the connection ended and one after", n)
+				}
+				assertShellWroteOnlyAllowedLines(t, f.snapshot(&f.shellLines))
+			})
+		}
+	}
+}
+
 // A device that refuses exec channels outright is collected over a shell.
 func TestCiscoSSH_ExecRefusedFallsBackToShell(t *testing.T) {
 	f := startFakeCisco(t, fakeCiscoConfig{password: fakeCiscoPW, execRefused: true, outputs: fakeCiscoOutputs(t), userLevelResponses: fakeCiscoUserLevel(t)})
@@ -675,7 +728,7 @@ func TestCiscoSSH_ExecPagerIsTruncationNotAHang(t *testing.T) {
 	ciscoCommandTimeout = 20 * time.Second
 	t.Cleanup(func() { ciscoCommandTimeout = old })
 
-	f := startFakeCisco(t, fakeCiscoConfig{password: fakeCiscoPW, pageAfter: 30, execPagerHangs: true, outputs: fakeCiscoOutputs(t), userLevelResponses: fakeCiscoUserLevel(t)})
+	f := startFakeCisco(t, fakeCiscoConfig{password: fakeCiscoPW, pageAfter: 30, execPagerHangs: true, ignorePagerOff: true, outputs: fakeCiscoOutputs(t), userLevelResponses: fakeCiscoUserLevel(t)})
 	start := time.Now()
 	result, err := interrogateFake(t, f, Credentials{Username: "netops", Password: fakeCiscoPW})
 	if err != nil {
@@ -690,6 +743,45 @@ func TestCiscoSSH_ExecPagerIsTruncationNotAHang(t *testing.T) {
 	// transform, so no SA row is reported from the partial table.
 	if peers := vpnPeers(result); contains(peers, "203.0.113.2") {
 		t.Errorf("a row from past the pager was reported: %v", peers)
+	}
+}
+
+// An ASA pages exec output. The command is run again in a shell with paging
+// off, unless the shell has less privilege than exec and cannot be raised.
+func TestCiscoSSH_PagedExecIsReadInAShell(t *testing.T) {
+	for name, tc := range map[string]struct {
+		userShell bool
+		secret    string
+		whole     bool
+	}{
+		"privileged shell":                {whole: true},
+		"user shell, enable secret":       {userShell: true, secret: "en-9c1f7a", whole: true},
+		"user shell, no enable secret":    {userShell: true},
+		"user shell, wrong enable secret": {userShell: true, secret: "en-wrong"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := startFakeCisco(t, fakeCiscoConfig{password: fakeCiscoPW, enableSecret: "en-9c1f7a", startLevel: 15, shellStartsUser: tc.userShell,
+				pageAfter: 30, execPagerHangs: true, outputs: fakeCiscoOutputs(t), userLevelResponses: fakeCiscoUserLevel(t)})
+			creds := Credentials{Username: "netops", Password: fakeCiscoPW}
+			if tc.secret != "" {
+				creds.Custom = map[string]interface{}{ciscoCredEnableSecret: tc.secret}
+			}
+			result, err := interrogateFake(t, f, creds)
+			if err != nil {
+				t.Fatalf("interrogate: %v", err)
+			}
+			cut := false
+			for _, w := range result.Warnings {
+				cut = cut || w.Endpoint == "show crypto ipsec sa" && w.Reason == WarningTruncated
+				if w.Reason == WarningPermissionDenied {
+					t.Errorf("privilege was lost: %+v", w)
+				}
+			}
+			if cut == tc.whole || contains(vpnPeers(result), "203.0.113.2") != tc.whole {
+				t.Errorf("cut short = %v, peers %v; want the whole output = %v", cut, vpnPeers(result), tc.whole)
+			}
+			assertShellWroteOnlyAllowedLines(t, f.snapshot(&f.shellLines))
+		})
 	}
 }
 

@@ -1,0 +1,37 @@
+Tunnel1 is up, line protocol is down 
+  Hardware is Tunnel
+  Description: Route-based VPN to pa-edge-01
+  Internet address is 10.72.0.2/30
+  MTU 10000 bytes, BW 100 Kbit/sec, DLY 50000 usec, 
+     reliability 255/255, txload 1/255, rxload 1/255
+  Encapsulation TUNNEL, loopback not set
+  Keepalive not set
+  Tunnel linestate evaluation down - linestate protection reg down
+  Tunnel source 10.61.2.12 (GigabitEthernet2), destination 10.61.2.11
+   Tunnel Subblocks:
+      src-track:
+         Tunnel1 source tracking subblock associated with GigabitEthernet2
+          Set of tunnels with source GigabitEthernet2, 1 member (includes iterators), on interface <OK>
+  Tunnel protocol/transport IPSEC/IP
+  Tunnel TTL 255
+  Tunnel transport MTU 1500 bytes
+  Tunnel transmit bandwidth 8000 (kbps)
+  Tunnel receive bandwidth 8000 (kbps)
+  Tunnel protection via IPSec (profile "IPSEC-PA")
+  Tunnel state info: 
+  Last input never, output never, output hang never
+  Last clearing of "show interface" counters 00:00:24
+  Input queue: 0/375/0/0 (size/max/drops/flushes); Total output drops: 0
+  Queueing strategy: fifo
+  Output queue: 0/0 (size/max)
+  5 minute input rate 0 bits/sec, 0 packets/sec
+  5 minute output rate 0 bits/sec, 0 packets/sec
+     0 packets input, 0 bytes, 0 no buffer
+     Received 0 broadcasts (0 IP multicasts)
+     0 runts, 0 giants, 0 throttles 
+     0 input errors, 0 CRC, 0 frame, 0 overrun, 0 ignored, 0 abort
+     0 packets output, 0 bytes, 0 underruns
+     Output 0 broadcasts (0 IP multicasts)
+     0 output errors, 0 collisions, 0 interface resets
+     0 unknown protocol drops
+     0 output buffer failures, 0 output buffers swapped out

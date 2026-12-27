@@ -284,15 +284,12 @@ func conformanceCertPEM(t *testing.T, cn string) string {
 //     `show crypto ipsec sa detail` and ASA IPsec / IKEv1 captures yield
 //     measured ciphers too.
 //   - cisco `tls.device_served`: only the configured `ssl cipher` lines of
-//     testdata/cisco_ios_show_running_config_filtered.txt (also hand-written).
+//     testdata/cisco_ios_show_running_config_filtered.txt (also hand-written);
+//     the ASA run has the real ones.
 //     `show ssl` below yields versions alone, and a version alone is not
 //     counted (see tlsMeasured).
 //   - the telnet answers (VTY lines, NX-OS `show feature`, ASA / XR `telnet`
 //     section) — the evidence mgmt.plaintext is read from.
-//   - `show webvpn` is NOT an ASA exec command (`show running-config webvpn`
-//     is). The collector sends it, so the fake answers it; nothing counts on
-//     the answer, whose only product is an asset carrying the converter's
-//     defaulted "TLS 1.2" (P-04).
 const (
 	// `show crypto isakmp sa` in the IOS table form (as warnings_test.go).
 	ciscoConformanceISAKMP = "IPv4 Crypto ISAKMP SA\n" +
@@ -309,7 +306,7 @@ const (
 		"Start connections using TLSv1.2 and negotiate to TLSv1.2 or greater\n" +
 		"SSL DH Group: group14 (2048-bit modulus)\n" +
 		"SSL ECDH Group: group19 (256-bit EC)\n"
-	// `show webvpn` status line on an ASA.
+	// `show webvpn` (asked of IOS; ASA has no such command).
 	ciscoConformanceWebVPN = "WebVPN is enabled on interface outside, SSL port 443\n"
 	// The telnet answers, per platform.
 	ciscoConformanceVTY       = "line vty 0 4\n transport input ssh\nline vty 5 15\n transport input ssh\n"
@@ -391,6 +388,9 @@ func ciscoConformanceNXOSOutputs(t *testing.T) map[string]string {
 func ciscoConformanceASAOutputs(t *testing.T) map[string]string {
 	t.Helper()
 	real := func(file string) string { return readRealFixture(t, "cisco_asa", file) }
+	lab := func(command string) string {
+		return labFixture(t, "cisco", "lab_asa_9_20", "asa_dmz_01__"+command+".txt")
+	}
 	return map[string]string{
 		"show inventory":              real("show_inventory.txt"),
 		"show interface ip brief":     real("show_interface_ip_brief.txt"),
@@ -398,6 +398,15 @@ func ciscoConformanceASAOutputs(t *testing.T) map[string]string {
 		"show crypto ipsec sa":        real("show_crypto_ipsec_sa.txt"),
 		"show crypto ikev1 sa detail": real("show_crypto_ikev1_sa_detail.txt"),
 		"show running-config telnet":  ciscoConformanceASATelnet,
+		// The configured side, from the ASAv 9.20 lab capture.
+		"show interface":                   lab("show_interface"),
+		"show ipv6 interface":              lab("show_ipv6_interface"),
+		"show ssl":                         lab("show_ssl"),
+		"show running-config crypto map":   lab("show_running-config_crypto_map"),
+		"show running-config crypto ipsec": lab("show_running-config_crypto_ipsec"),
+		"show running-config crypto ikev2": lab("show_running-config_crypto_ikev2"),
+		"show running-config crypto ikev1": lab("show_running-config_crypto_ikev1"),
+		ciscoASAWebVPNCommand:              lab("show_running-config_webvpn"),
 	}
 }
 
@@ -524,6 +533,9 @@ func ciscoConformanceRuns(t *testing.T) []conformanceRun {
 	refused := ciscoConformanceOutputs(t)
 	refused["show ip arp"] = "% Authorization failed.\n"
 
+	// An ASA whose `show interface` gives no interface: the brief is asked.
+	brief := ciscoConformanceASAOutputs(t)
+	brief["show interface"] = ""
 	return []conformanceRun{
 		ciscoConformanceRun(t, "ios", full),
 		expectWarnings(ciscoConformanceRun(t, "ios, arp refused", refused), "show ip arp"),
@@ -532,6 +544,7 @@ func ciscoConformanceRuns(t *testing.T) []conformanceRun {
 		ciscoConformanceRun(t, "nx-os", ciscoConformanceNXOSOutputs(t)),
 		ciscoConformanceEnableRun(t, "ios, level 1 + enable", readRealFixture(t, "cisco_ios", "show_version.txt"), ciscoConformanceOutputs(t)),
 		ciscoConformanceEnableRun(t, "asa, level 1 + enable", readRealFixture(t, "cisco_asa", "show_version.txt"), ciscoConformanceASAOutputs(t)),
+		ciscoConformanceEnableRun(t, "asa, brief interface list only", readRealFixture(t, "cisco_asa", "show_version.txt"), brief),
 	}
 }
 

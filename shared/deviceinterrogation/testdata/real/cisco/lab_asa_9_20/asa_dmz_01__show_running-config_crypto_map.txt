@@ -1,0 +1,8 @@
+crypto map OUTSIDE-MAP 10 match address VPN-CSR
+crypto map OUTSIDE-MAP 10 set pfs group19
+crypto map OUTSIDE-MAP 10 set peer 10.61.2.12 
+crypto map OUTSIDE-MAP 10 set ikev2 ipsec-proposal PROP-AES256
+crypto map OUTSIDE-MAP 20 match address VPN-PA
+crypto map OUTSIDE-MAP 20 set peer 10.61.2.11 
+crypto map OUTSIDE-MAP 20 set ikev1 transform-set TS-LEGACY
+crypto map OUTSIDE-MAP interface outside
