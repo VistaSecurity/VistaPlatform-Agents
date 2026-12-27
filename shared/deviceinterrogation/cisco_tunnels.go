@@ -130,10 +130,52 @@ func parseISAKMPPolicy(output string) []ciscoISAKMPPolicy {
 	return out
 }
 
+// ciscoTunnelSource is where a tunnel interface's packets leave from.
+type ciscoTunnelSource struct{ addr string }
+
+var (
+	ciscoInterfaceLineRE = regexp.MustCompile(`^(\S+) is .*line protocol is `)
+	// "Tunnel source 192.0.2.1 (GigabitEthernet2), destination 192.0.2.2"
+	ciscoTunnelSourceRE = regexp.MustCompile(`^Tunnel source (\S+?),?(?: \(([^)\s]+)\))?(?:, destination .*)?$`)
+	// ciscoTunnelHeadRE is the crypto map IOS makes for an interface with
+	// tunnel protection: "Tunnel1-head-0".
+	ciscoTunnelHeadRE = regexp.MustCompile(`(?i)^((?:Tunnel|Virtual-Template|Virtual-Access)\d+)-head-\d+$`)
+)
+
+// ciscoParseTunnelSources reads the tunnel sources from `show interfaces`.
+func ciscoParseTunnelSources(output string) map[string]ciscoTunnelSource {
+	out := map[string]ciscoTunnelSource{}
+	current := ""
+	for _, line := range strings.Split(output, "\n") {
+		if m := ciscoInterfaceLineRE.FindStringSubmatch(line); m != nil {
+			current = ciscoCanonical(m[1])
+			continue
+		}
+		m := ciscoTunnelSourceRE.FindStringSubmatch(strings.TrimSpace(line))
+		if m == nil || current == "" {
+			continue
+		}
+		addr, err := canonicalIP(m[1])
+		if err != nil {
+			continue
+		}
+		out[current] = ciscoTunnelSource{addr: addr}
+	}
+	return out
+}
+
 // ciscoTunnels turns crypto-map entries into tunnels, offering the IKEv1
 // policies to every entry that is not IKEv2.
-func ciscoTunnels(maps []ciscoCryptoConfig, policies []ciscoISAKMPPolicy) []ObservedTunnel {
+//
+// An entry of a tunnel-protection map ("Tunnel1-head-0" 65537) is the tunnel
+// the operator calls Tunnel1, and is named so; with several peers behind one
+// interface (a DMVPN hub), each is named by its peer too.
+func ciscoTunnels(maps []ciscoCryptoConfig, policies []ciscoISAKMPPolicy, sources map[string]ciscoTunnelSource) []ObservedTunnel {
 	var out []ObservedTunnel
+	entries := map[string]int{}
+	for _, m := range maps {
+		entries[m.Name]++
+	}
 	for _, m := range maps {
 		if m.Type != "crypto_map" || strings.TrimSpace(m.Name) == "" {
 			continue
@@ -145,6 +187,16 @@ func ciscoTunnels(maps []ciscoCryptoConfig, policies []ciscoISAKMPPolicy) []Obse
 			LocalInterface: m.Interface,
 			LocalIP:        m.LocalAddress,
 			PeerIP:         m.PeerAddress,
+		}
+		if head := ciscoTunnelHeadRE.FindStringSubmatch(m.Name); head != nil {
+			t.LocalInterface = ciscoCanonical(head[1])
+			t.Name = t.LocalInterface
+			if entries[m.Name] > 1 && m.PeerAddress != "" {
+				t.Name += " " + m.PeerAddress
+			}
+			if t.LocalIP == "" {
+				t.LocalIP = sources[t.LocalInterface].addr
+			}
 		}
 		switch m.IKEVersion {
 		case "IKEv1":
@@ -185,5 +237,5 @@ func (c *ciscoSSHClient) collectCiscoTunnels(ctx context.Context, result *Interr
 			policies = parseISAKMPPolicy(output)
 		}
 	}
-	result.addTunnels(ciscoTunnels(maps, policies), ifnames.VendorCisco, "show crypto map")
+	result.addTunnels(ciscoTunnels(maps, policies, c.tunnelSources), ifnames.VendorCisco, "show crypto map")
 }

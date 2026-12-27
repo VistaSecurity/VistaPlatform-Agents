@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/vistasecurity/vistaplatform-agents/shared/cryptoparse"
 	"github.com/vistasecurity/vistaplatform-agents/shared/sshtrust"
@@ -88,7 +89,7 @@ func dialCisco(ctx context.Context, device DeviceInfo, creds Credentials) (*cisc
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cisco client: %w", err)
 	}
-	client.stopWatchdog = context.AfterFunc(ctx, func() { _ = client.client.Close() })
+	client.stopWatchdog = context.AfterFunc(ctx, client.closeConnection)
 	client.enableSecret = ciscoCustomString(creds, ciscoCredEnableSecret)
 	client.secrets = []string{creds.Password, client.enableSecret, ciscoCustomString(creds, ciscoCredPassphrase)}
 	return client, nil
@@ -99,7 +100,24 @@ type ciscoSSHClient struct {
 	host     string
 	port     int
 	username string
-	client   *ssh.Client
+
+	// client is the current connection. reconnect replaces it, and the
+	// watchdog closes it from another goroutine, so both go through mu;
+	// closed says no replacement may be installed any more. lost is closed
+	// when the current connection has ended.
+	client *ssh.Client
+	mu     sync.Mutex
+	closed bool
+	lost   chan struct{}
+
+	// redial opens a second connection to the same device, held to the host
+	// key the first one presented. execReusable records that this device has
+	// answered a second exec on one connection. See runExec.
+	redial       func(ctx context.Context) (*ssh.Client, error)
+	execReusable bool
+	// execPaged is whether the last exec output stopped at a pager.
+	execPaged    bool
+	execAnswered bool
 
 	// enableSecret raises a below-15 account to privileged EXEC (see
 	// ensurePrivilege). secrets are masked in anything a shell reads back.
@@ -118,6 +136,13 @@ type ciscoSSHClient struct {
 	// vpnLocals are the local tunnel endpoints the IPsec SAs named, used to
 	// tell which side of an ISAKMP SA is the peer.
 	vpnLocals map[string]bool
+
+	// tunnelSources is where each tunnel interface's packets leave from, by
+	// canonical interface name (IOS and IOS-XE; cisco_tunnels.go).
+	tunnelSources map[string]ciscoTunnelSource
+
+	// asaIfs is the ASA's interface table by nameif (asaInterfaceTable).
+	asaIfs map[string]*ciscoASAInterface
 
 	// hostKeyFingerprint is the SHA-256 fingerprint of the host key we
 	// connected through; hostKeyType is its algorithm. hostKeyVerified records
@@ -180,7 +205,16 @@ func newCiscoSSHClient(ctx context.Context, host string, port int, username stri
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to %s: %w", address, err)
 	}
-	c.client = client
+	c.setConnection(client)
+	c.redial = func(ctx context.Context) (*ssh.Client, error) {
+		again := &sshtrust.Policy{Host: address, Pinned: c.hostKeyFingerprint}
+		if again.Pinned == "" {
+			again.Pinned, again.InsecureSkipVerify = pinnedFingerprint, insecureSkipVerify
+		}
+		second := *config
+		second.HostKeyCallback = again.Callback()
+		return ciscoDialSSH(ctx, address, &second)
+	}
 	return c, nil
 }
 
@@ -195,10 +229,45 @@ func (c *ciscoSSHClient) Close() error {
 		// the client close below.
 		_ = c.shell.Close()
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
 	if c.client != nil {
 		return c.client.Close()
 	}
 	return nil
+}
+
+// closeConnection ends the connection and refuses any later reconnect. It is
+// what the ctx watchdog runs, from its own goroutine.
+func (c *ciscoSSHClient) closeConnection() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
+	if c.client != nil {
+		_ = c.client.Close()
+	}
+}
+
+// setConnection installs a connection, or closes it and reports false when the
+// client was closed in the meantime.
+func (c *ciscoSSHClient) setConnection(client *ssh.Client) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		_ = client.Close()
+		return false
+	}
+	if c.client != nil {
+		_ = c.client.Close()
+	}
+	lost := make(chan struct{})
+	c.client, c.lost = client, lost
+	go func() {
+		_ = client.Wait()
+		close(lost)
+	}()
+	return true
 }
 
 // interrogate collects system info, crypto configs, SSL configs, and the live
@@ -212,8 +281,15 @@ func (c *ciscoSSHClient) interrogate(ctx context.Context) (*InterrogateResult, e
 
 	var sysInfo map[string]interface{}
 	if output, ok := ciscoRun(ctx, result, c.runFirst, "show version", "Software version, model and serial not collected"); ok {
+		if err := ciscoPasswordChange(output); err != nil {
+			return nil, err
+		}
 		sysInfo, _ = c.parseSystemInfo(output)
 		result.DeviceInfo = sysInfo
+		if sysInfo["version"] == nil && sysInfo["model"] == nil && sysInfo["os_name"] == nil {
+			result.warnAs(WarningParseError, "show version", "The device was not recognised, so its data may be missing",
+				"`show version` names no Cisco software version, hardware model or operating system")
+		}
 	}
 	c.osName, _ = sysInfo["os_name"].(string)
 	c.ensurePrivilege(ctx, result)
@@ -221,7 +297,13 @@ func (c *ciscoSSHClient) interrogate(ctx context.Context) (*InterrogateResult, e
 	// Ops facts and observed topology (ADR-0004 D1 item 4) — see cisco_ops.go.
 	// Non-fatal as a whole and per command: a platform that does not implement
 	// `show vlan brief` still yields every other fact.
-	c.chassisPID = ciscoCollectOps(ctx, result, c.run, sysInfo)
+	c.chassisPID = ciscoCollectOps(ctx, result, func(ctx context.Context, command string) (string, bool, error) {
+		out, truncated, err := c.run(ctx, command)
+		if command == "show interfaces" && err == nil {
+			c.tunnelSources = ciscoParseTunnelSources(out) // for collectCiscoTunnels
+		}
+		return out, truncated, err
+	}, sysInfo)
 
 	for _, config := range c.getCryptoConfigs(ctx, result, c.run) {
 		result.Assets = append(result.Assets, c.convertCryptoConfigToAsset(config))
@@ -232,6 +314,23 @@ func (c *ciscoSSHClient) interrogate(ctx context.Context) (*InterrogateResult, e
 
 	result.Assets = append(result.Assets, c.collectSSHInfo())
 	return result, nil
+}
+
+// ciscoPasswordChangeRE matches the prompt a device puts in place of every
+// command until the account sets a new password: ASA after the first login of a
+// new account and after an administrator resets one, IOS-XE and NX-OS when a
+// password has expired.
+var ciscoPasswordChangeRE = regexp.MustCompile(`(?im)^\s*(?:This is your first login\. Please set a new password|Your password was reset by the administrator|Enter old password:|Your password has expired|Password expired)`)
+
+// ciscoPasswordChange is the error for an account that must change its password
+// before it can do anything. The login succeeds and commands "work", so without
+// this the device would be recorded as interrogated, with nothing found on it.
+// The collector never changes a password.
+func ciscoPasswordChange(output string) error {
+	if ciscoPasswordChangeRE.MatchString(output) {
+		return reasonErrorf(WarningPermissionDenied, "the device asks this account to change its password before it runs any command: log in once with the account, set the password, and update the credential")
+	}
+	return nil
 }
 
 // parseSystemInfo is the `show version` projection, split from the command so
@@ -317,6 +416,11 @@ func (c *ciscoSSHClient) parseSystemInfo(output string) (map[string]interface{},
 		}
 	}
 
+	// The configured name, as Identify already reads it.
+	if name := ciscoHostnameFromVersion(output); name != "" {
+		info["hostname"] = name
+	}
+
 	return info, nil
 }
 
@@ -384,12 +488,16 @@ type ciscoCryptoConfig struct {
 func (c *ciscoSSHClient) getCryptoConfigs(ctx context.Context, result *InterrogateResult, run ciscoRunner) []ciscoCryptoConfig {
 	var configs, maps []ciscoCryptoConfig
 
-	if output, ok := ciscoRun(ctx, result, run, "show crypto map", "Crypto maps not collected"); ok {
-		maps = c.parseCryptoMap(output)
-		configs = append(configs, maps...)
+	if c.osName == "ASA" {
+		configs = append(configs, c.collectASAVPN(ctx, result, run)...)
+	} else {
+		if output, ok := ciscoRun(ctx, result, run, "show crypto map", "Crypto maps not collected"); ok {
+			maps = c.parseCryptoMap(output)
+			configs = append(configs, maps...)
+		}
+		// The same entries as tunnel objects (DCIM row 4.3, cisco_tunnels.go).
+		c.collectCiscoTunnels(ctx, result, run, maps)
 	}
-	// The same entries as tunnel objects (DCIM row 4.3, cisco_tunnels.go).
-	c.collectCiscoTunnels(ctx, result, run, maps)
 	// IPsec SAs before the ISAKMP SAs: the local endpoints they name are how
 	// an IOS ISAKMP row's peer is told apart from its local side.
 	if output, ok := ciscoRun(ctx, result, run, "show crypto ipsec sa", "IPsec security associations not collected"); ok {
@@ -405,7 +513,9 @@ func (c *ciscoSSHClient) getCryptoConfigs(ctx context.Context, result *Interroga
 		isakmp = "show crypto ikev1 sa detail"
 	}
 	if output, ok := ciscoRun(ctx, result, run, isakmp, "ISAKMP security associations not collected"); ok {
-		if c.osName == "ASA" && ciscoInvalidInputRE.MatchString(output) {
+		if c.osName == "ASA" && ciscoInvalidInputRE.MatchString(output) && ciscoASAUnprivileged(result) {
+			result.warnAs(WarningPermissionDenied, isakmp, "IKEv1 security associations not collected", "the account's privilege level does not allow the command")
+		} else if c.osName == "ASA" && ciscoInvalidInputRE.MatchString(output) {
 			// ASA releases before 8.4 have no `ikev1` keyword. Invalid input
 			// is normally left unreported (see ciscoRun), but here the
 			// command was chosen FOR this platform, so its absence is a gap
@@ -441,11 +551,15 @@ type ciscoSSLConfig struct {
 func (c *ciscoSSHClient) getSSLConfigs(ctx context.Context, result *InterrogateResult, run ciscoRunner) []ciscoSSLConfig {
 	var configs []ciscoSSLConfig
 
+	var settings, cipherLines []ciscoSSLConfig
 	if output, ok := ciscoRun(ctx, result, run, "show ssl", "SSL settings not collected"); ok {
-		configs = append(configs, c.parseSSLOutput(output)...)
+		settings = c.parseSSLOutput(output)
+		configs = append(configs, settings...)
 	}
-	if output, ok := ciscoRun(ctx, result, run, "show webvpn", "WebVPN settings not collected"); ok {
-		configs = append(configs, c.parseWebVPNOutput(output)...)
+	if c.osName != "ASA" {
+		if output, ok := ciscoRun(ctx, result, run, "show webvpn", "WebVPN settings not collected"); ok {
+			configs = append(configs, c.parseWebVPNOutput(output)...)
+		}
 	}
 	// `| include ssl cipher`, NOT `| section ssl|crypto`.
 	//
@@ -455,7 +569,11 @@ func (c *ciscoSSHClient) getSSLConfigs(ctx context.Context, result *InterrogateR
 	// the rest was retrieved, held in memory and discarded — a standing risk for
 	// no benefit. Ask the device for the lines we actually parse.
 	if output, ok := ciscoRun(ctx, result, run, "show running-config | include ssl cipher", "Configured SSL cipher lists not collected"); ok {
-		configs = append(configs, c.parseRunningCryptoConfig(output)...)
+		cipherLines = c.parseRunningCryptoConfig(output)
+		configs = append(configs, cipherLines...)
+	}
+	if c.osName == "ASA" {
+		configs = append(configs, c.asaWebVPNListeners(ctx, result, run, settings, cipherLines)...)
 	}
 
 	return configs
@@ -474,6 +592,20 @@ func (c *ciscoSSHClient) parseSSLOutput(output string) []ciscoSSLConfig {
 	lines := strings.Split(output, "\n")
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
+
+		// ASA: "Accept connections using SSLv3 or greater and negotiate to
+		// TLSv1 or greater" is a floor, and it is the server side. The next
+		// line, "Start connections using …", is the ASA as a client, and
+		// would hide or invent versions the server does not accept.
+		if m := ciscoASAAcceptRE.FindStringSubmatch(trimmed); m != nil {
+			for _, v := range ciscoTLSVersionsFrom(m[1]) {
+				config.TLSVersions = ciscoAppendUnique(config.TLSVersions, v)
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, "Start connections using") {
+			continue
+		}
 
 		if strings.Contains(trimmed, "TLSv1.3") {
 			config.TLSVersions = ciscoAppendUnique(config.TLSVersions, "TLS 1.3")

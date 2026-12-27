@@ -1,0 +1,7 @@
+crypto ikev1 enable outside
+crypto ikev1 policy 20
+ authentication pre-share
+ encryption aes
+ hash sha
+ group 14
+ lifetime 86400

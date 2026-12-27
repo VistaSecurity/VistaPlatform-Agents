@@ -50,10 +50,10 @@ func (*CiscoInterrogator) Identify(ctx context.Context, device DeviceInfo, creds
 	defer func() { _ = client.Close() }()
 	// runBounded does not watch ctx (session.Run cannot be cancelled), so the
 	// deadline is enforced by closing the connection underneath it.
-	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
+	stop := context.AfterFunc(ctx, client.closeConnection)
 	defer stop()
 
-	versionOut, _, err := client.runBounded(ctx, "show version")
+	versionOut, _, err := client.runExec(ctx, "show version")
 	if err != nil {
 		// The connection's read deadline and ctx's own timer fire at the same
 		// instant, in either order: a session killed by the deadline can report
@@ -76,6 +76,9 @@ func (*CiscoInterrogator) Identify(ctx context.Context, device DeviceInfo, creds
 	if ciscoAuthorizationRefused(versionOut) {
 		return nil, reasonErrorf(WarningPermissionDenied, "the device refused `show version` to the account (command authorization)")
 	}
+	if err := ciscoPasswordChange(versionOut); err != nil {
+		return nil, err
+	}
 	sysInfo, _ := client.parseSystemInfo(versionOut)
 	if _, ok := sysInfo["version"]; !ok {
 		if _, ok := sysInfo["model"]; !ok {
@@ -87,7 +90,7 @@ func (*CiscoInterrogator) Identify(ctx context.Context, device DeviceInfo, creds
 	// an older router may not implement it, and `show version` has already
 	// identified the device.
 	chassis := ciscoChassis{}
-	if out, _, err := client.runBounded(ctx, "show inventory"); err == nil && !ciscoAuthorizationRefused(out) {
+	if out, _, err := client.runExec(ctx, "show inventory"); err == nil && !ciscoAuthorizationRefused(out) {
 		chassis = ciscoParseInventory(out)
 	}
 

@@ -123,7 +123,7 @@ Default protection suite
 	}
 	maps := []ciscoCryptoConfig{{Type: "crypto_map", Name: "CMAP", Interface: "GigabitEthernet0/1", PeerAddress: "198.51.100.2", IKEVersion: "IKEv1",
 		Offered: []ciscoTransform{{Cipher: "AES-256-CBC", Bits: 256, Hash: "SHA1"}}, PFSGroup: "group14", Metadata: map[string]interface{}{"sequence": "10"}}}
-	got := ciscoTunnels(maps, policies)
+	got := ciscoTunnels(maps, policies, nil)
 	if len(got) != 1 || got[0].Name != "CMAP 10" || got[0].IKEVersion != 1 || got[0].PFSGroup != 14 ||
 		len(got[0].IKEProposals) != 1 || got[0].IKEProposals[0].Group != 14 ||
 		len(got[0].IPsecProposals) != 1 || got[0].IPsecProposals[0].Encryption != "AES-256-CBC" || !got[0].PresharedKeyPresent {

@@ -349,6 +349,15 @@ type ciscoNetworkInputs struct {
 	// `show vdc membership` (NX-OS only).
 	osName        string
 	vdcMembership string
+	// ipInterface and ipv6Interface carry the VRFs, secondary and IPv6
+	// addresses (IOS and IOS-XE only, cisco_addresses.go).
+	ipInterface   string
+	ipv6Interface string
+	// asaDetails and asaIPv6 are ASA's own `show interface` and `show ipv6
+	// interface`, already parsed (cisco_asa.go), in place of interfaces and
+	// ipv6Interface.
+	asaDetails map[string]*ciscoIfDetail
+	asaIPv6    map[string]*ciscoIfAddresses
 }
 
 // ciscoNetwork builds the network observation from the parsed command outputs.
@@ -357,6 +366,11 @@ func ciscoNetwork(in ciscoNetworkInputs) *vendorNetwork {
 	status := ciscoParseInterfacesStatus(in.interfacesStatus)
 	trunks := ciscoParseInterfacesTrunk(in.interfacesTrunk)
 	accessPorts := ciscoVLANPorts(in.vlanBrief)
+	ipAddrs := ciscoParseIfAddresses(in.ipInterface)
+	ipv6Addrs := ciscoParseIfAddresses(in.ipv6Interface)
+	if in.asaDetails != nil {
+		details, ipv6Addrs = in.asaDetails, in.asaIPv6
+	}
 
 	n := &vendorNetwork{NameFamily: ifnames.VendorCisco, Producer: ciscoCollector}
 	lagOf := map[string]string{}
@@ -450,6 +464,7 @@ func ciscoNetwork(in ciscoNetworkInputs) *vendorNetwork {
 				}
 			}
 		}
+		ciscoAddIfAddresses(&ifc, ipAddrs[name], ipv6Addrs[name])
 		for _, a := range ifc.Addresses {
 			ownAddrs[hostOf(a.Address)] = true
 		}
@@ -522,6 +537,14 @@ func ciscoCollectNetwork(ctx context.Context, result *InterrogateResult, run cis
 	}
 	if out, ok := ciscoRun(ctx, result, run, "show interfaces trunk", "Trunk native and allowed VLANs not collected"); ok {
 		in.interfacesTrunk = out
+	}
+	if ciscoAddsPerInterfaceAddresses(in.osName) {
+		if out, ok := ciscoRun(ctx, result, run, ciscoIPInterfaceCommand, "Interface VRFs and secondary addresses not collected"); ok {
+			in.ipInterface = out
+		}
+		if out, ok := ciscoRun(ctx, result, run, ciscoIPv6InterfaceCommand, "IPv6 addresses not collected"); ok {
+			in.ipv6Interface = out
+		}
 	}
 	if in.osName == "NX-OS" {
 		if out, ok := ciscoRun(ctx, result, run, "show vdc membership", "Virtual device contexts not collected"); ok {

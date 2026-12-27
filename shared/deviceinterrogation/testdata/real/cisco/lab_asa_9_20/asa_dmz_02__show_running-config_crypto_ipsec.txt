@@ -1,0 +1,6 @@
+crypto ipsec ikev2 ipsec-proposal PROP-CBC256
+ protocol esp encryption aes-256
+ protocol esp integrity sha-256
+crypto ipsec profile PROF-VTI
+ set ikev2 ipsec-proposal PROP-CBC256
+crypto ipsec security-association pmtu-aging infinite

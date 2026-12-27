@@ -1,0 +1,10 @@
+<response status="success" code="19"><result total-count="1" count="1">
+  <ssl-decrypt>
+    <forward-trust-certificate>
+      <rsa>LAB-FORWARD-TRUST</rsa>
+    </forward-trust-certificate>
+    <forward-untrust-certificate>
+      <rsa>LAB-FORWARD-UNTRUST</rsa>
+    </forward-untrust-certificate>
+  </ssl-decrypt>
+</result></response>

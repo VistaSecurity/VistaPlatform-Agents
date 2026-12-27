@@ -1,0 +1,77 @@
+Crypto Map IPv4 "CMAP-WAN" 10 ipsec-isakmp
+	Peer = 10.61.2.13
+	IKEv2 Profile: PROF-ASA
+	Access-List SS dynamic: False
+	Extended IP access list VPN-ASA
+	    access-list VPN-ASA permit ip 10.71.120.0 0.0.0.255 10.71.130.0 0.0.0.255
+	Current peer: 10.61.2.13
+	Security association lifetime: 4608000 kilobytes/3600 seconds
+	Dualstack (Y/N): N
+
+	Responder-Only (Y/N): N
+	PFS (Y/N): Y
+	DH group:  group19
+	Mixed-mode : Disabled
+	Transform sets={ 
+		TS-AES256:  { esp-256-aes esp-sha256-hmac  } , 
+	}
+
+Crypto Map IPv4 "CMAP-WAN" 20 ipsec-isakmp
+	Peer = 203.0.113.50
+	Access-List SS dynamic: False
+	Extended IP access list VPN-LEGACY
+	    access-list VPN-LEGACY permit ip 10.71.120.0 0.0.0.255 192.0.2.0 0.0.0.255
+	Current peer: 203.0.113.50
+	Security association lifetime: 4608000 kilobytes/3600 seconds
+	Dualstack (Y/N): N
+
+	Responder-Only (Y/N): N
+	PFS (Y/N): N
+	Mixed-mode : Disabled
+	Transform sets={ 
+		TS-LEGACY:  { esp-aes esp-sha-hmac  } , 
+	}
+	Interfaces using crypto map CMAP-WAN:
+		GigabitEthernet2
+
+
+Crypto Map: "Tunnel1-head-0" IKEv2 profile: PROF-PA
+
+Crypto Map IPv4 "Tunnel1-head-0" 65536 ipsec-isakmp
+	IKEv2 Profile: PROF-PA
+	Access-List SS dynamic: False
+	Profile name: IPSEC-PA
+	Security association lifetime: 4608000 kilobytes/3600 seconds
+	Dualstack (Y/N): N
+
+	Responder-Only (Y/N): N
+	PFS (Y/N): Y
+	DH group:  group20
+	Mixed-mode : Disabled
+	Transform sets={ 
+		TS-GCM256:  { esp-gcm 256  } , 
+	}
+
+Crypto Map IPv4 "Tunnel1-head-0" 65537 ipsec-isakmp
+	Map is a PROFILE INSTANCE.
+	Peer = 10.61.2.11
+	IKEv2 Profile: PROF-PA
+	Access-List SS dynamic: True
+	Extended IP access list 
+	    access-list  permit ip any any
+	Current peer: 10.61.2.11
+	Security association lifetime: 4608000 kilobytes/3600 seconds
+	Dualstack (Y/N): N
+
+	Responder-Only (Y/N): N
+	PFS (Y/N): Y
+	DH group:  group20
+	Mixed-mode : Disabled
+	Transform sets={ 
+		TS-GCM256:  { esp-gcm 256  } , 
+	}
+	Always create SAs
+	Interfaces using crypto map Tunnel1-head-0:
+		Tunnel1
+
+
