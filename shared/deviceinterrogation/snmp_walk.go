@@ -5,6 +5,7 @@ import (
 	"encoding/asn1"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -219,19 +220,10 @@ func snmpBuildRequest(pduTag byte, community string, requestID int32, oidStr str
 	errorStatus := []byte{snmpTagInteger, 0x01, 0x00}
 	errorIndex := []byte{snmpTagInteger, 0x01, 0x00}
 
-	pduData := make([]byte, 0, len(idBytes)+len(errorStatus)+len(errorIndex)+len(varBindList))
-	pduData = append(pduData, idBytes...)
-	pduData = append(pduData, errorStatus...)
-	pduData = append(pduData, errorIndex...)
-	pduData = append(pduData, varBindList...)
-	pdu := snmpMakeTaggedSequence(pduTag, pduData)
+	pdu := snmpMakeTaggedSequence(pduTag, slices.Concat(idBytes, errorStatus, errorIndex, varBindList))
 
 	version := []byte{snmpTagInteger, 0x01, 0x01} // 1 = SNMPv2c
-	msg := make([]byte, 0, len(version)+len(community)+len(pdu)+8)
-	msg = append(msg, version...)
-	msg = append(msg, snmpMakeOctetString([]byte(community))...)
-	msg = append(msg, pdu...)
-	return snmpMakeSequence(msg), nil
+	return snmpMakeSequence(slices.Concat(version, snmpMakeOctetString([]byte(community)), pdu)), nil
 }
 
 // snmpReadTLV splits one TLV off the front of data, returning its tag, its

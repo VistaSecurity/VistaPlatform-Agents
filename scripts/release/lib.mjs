@@ -94,7 +94,7 @@ export function compatibilityIdentity(slug) {
 // The regular expressions published for verifiers that check a channel
 // rather than one tag (docs/verify-release.md).
 export function identityRegexps(slug) {
-  const r = repoUrl(slug).replace(/[.]/g, '\\.');
+  const r = repoUrl(slug).replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
   const w = `${r}/\\.github/workflows`;
   return {
     stable: `^${w}/release\\.yml@refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+$`,

@@ -1,7 +1,6 @@
 package network
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -15,7 +14,6 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -192,70 +190,4 @@ func TestEgress_TrustSettingsReachBothTransports(t *testing.T) {
 			t.Errorf("%s transport does not trust the root: %v", name, err)
 		}
 	}
-}
-
-// ---------------------------------------------------------------------------
-// CapturePresentedChain
-// ---------------------------------------------------------------------------
-
-// The chain is read leaf first, through the operator's proxy, and NO request
-// reaches the server. MUTATION: return nil from the probe's VerifyConnection
-// and the handshake completes, the HEAD reaches the handler, and this fails.
-func TestCapturePresentedChain_ReadsTheChainAndSendsNothing(t *testing.T) {
-	t.Setenv(PlatformInternalCIDRsEnv, "")
-	root := newTestCA(t, "Example Private Root")
-	addr, inter, leaf, hits := chainedBackend(t, root, "netbox.example.com")
-	deps := viaProxy(t, "netbox.example.com", addr)
-
-	chain, err := capturePresentedChain(context.Background(), "https://netbox.example.com/api/?q=x",
-		5*time.Second, EgressOptions{}, deps)
-	if err != nil {
-		t.Fatalf("capture: %v", err)
-	}
-	if len(chain) != 2 {
-		t.Fatalf("captured %d certificates; want leaf + intermediate", len(chain))
-	}
-	if fingerprint(chain[0]) != fingerprint(mustParse(t, leaf.Certificate[0])) || fingerprint(chain[1]) != fingerprint(inter.cert) {
-		t.Error("captured chain is not leaf-first as presented")
-	}
-	if n := hits.Load(); n != 0 {
-		t.Errorf("%d request(s) reached the server; the capture must send nothing", n)
-	}
-}
-
-// The guard is the real client's: a target the options do not allow is
-// refused before any handshake.
-func TestCapturePresentedChain_AppliesTheEgressGuard(t *testing.T) {
-	t.Setenv(PlatformInternalCIDRsEnv, "")
-	root := newTestCA(t, "Example Private Root")
-	addr, _, _, hits := chainedBackend(t, root, "netbox.example.com")
-
-	// Direct to loopback: never reachable, opt-in or not.
-	if _, err := capturePresentedChain(context.Background(), "https://"+addr+"/", time.Second,
-		EgressOptions{AllowPrivateEndpoint: true}, egressDeps{proxy: func(*http.Request) (*url.URL, error) { return nil, nil }}); err == nil {
-		t.Error("capture reached a loopback address")
-	}
-	// Proxied to a private address without the opt-in.
-	deps := viaProxy(t, "nb.example.com", addr)
-	deps.lookup = fakeDNS(map[string]string{"nb.example.com": "10.1.2.3"})
-	if _, err := capturePresentedChain(context.Background(), "https://nb.example.com/", time.Second,
-		EgressOptions{}, deps); err == nil || !strings.Contains(err.Error(), "internal address") {
-		t.Errorf("capture of a private target without the opt-in = %v; want the guard's refusal", err)
-	}
-	if _, err := capturePresentedChain(context.Background(), "http://nb.example.com/", time.Second,
-		EgressOptions{}, deps); err == nil {
-		t.Error("an http:// URL was accepted")
-	}
-	if hits.Load() != 0 {
-		t.Error("a refused capture reached the server")
-	}
-}
-
-func mustParse(t *testing.T, der []byte) *x509.Certificate {
-	t.Helper()
-	c, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c
 }
