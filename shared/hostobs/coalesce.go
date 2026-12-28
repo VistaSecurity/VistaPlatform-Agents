@@ -39,8 +39,8 @@ type Coalescer struct {
 	pending map[string]*entry
 	// dropped counts subjects refused because the map was full. Surfaced on
 	// the heartbeat: a coalescer silently discarding half the segment is
-	// exactly the "reports success while doing nothing" failure CLAUDE.md
-	// warns about.
+	// exactly the "reports success while doing nothing" failure the project rules
+	// warn about.
 	dropped int64
 }
 

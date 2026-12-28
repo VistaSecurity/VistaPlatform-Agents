@@ -45,7 +45,7 @@
 #                prompts. Must be stated explicitly on every key — a new key
 #                cannot inherit "not sensitive" by omission. Nothing at launch
 #                is redacted, because nothing here is key material: we collect
-#                posture, never secrets (CLAUDE.md). The flag exists so that a
+#                posture, never secrets (project rules). The flag exists so that a
 #                key which ever does carry something sensitive has to say so.
 #
 # Adding a key: edit this file, run `make generate`, commit the regenerated Go

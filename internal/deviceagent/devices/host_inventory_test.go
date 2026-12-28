@@ -18,7 +18,7 @@ import (
 // These drive the REAL Execute dispatch rather than calling
 // executeHostInventory directly, so deleting the `case JobTypeHostInventory`
 // line in executor.go fails them — the wiring is what is being tested, not only
-// the helper (CLAUDE.md, "Test the WIRING, not just the helper").
+// the helper (project rules, "Test the WIRING, not just the helper").
 
 // recordingClient captures what the executor submitted instead of posting it.
 type recordingClient struct {

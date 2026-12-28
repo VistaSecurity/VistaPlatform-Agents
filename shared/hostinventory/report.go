@@ -25,7 +25,7 @@
 //
 // # What is never collected
 //
-// Posture, never key material (CLAUDE.md). Concretely, and enforced by tests:
+// Posture, never key material (project rules). Concretely, and enforced by tests:
 //
 //   - Certificate stores are read for CERTIFICATES only. A PEM block whose type
 //     is not "CERTIFICATE" is skipped structurally, so a private key sitting in
@@ -40,7 +40,7 @@
 //
 // It is compiled into the standalone agent, which cross-compiles to Linux,
 // Windows and macOS. It must not import a database pool, NATS, tenant context
-// or anything else platform-internal (CLAUDE.md, the sensor source-sharing
+// or anything else platform-internal (project rules, the sensor source-sharing
 // rule).
 package hostinventory
 
@@ -63,7 +63,7 @@ const (
 // Section outcomes. The distinct values are the point: a section that is empty
 // because nothing was found and a section that is empty because the step failed
 // are different claims, and collapsing them is how "not assessed" comes to read
-// as "clean" (CLAUDE.md, the three-valued-honesty rule).
+// as "clean" (project rules, the three-valued-honesty rule).
 const (
 	// SectionOK — the step ran and its result is in the Report, INCLUDING a
 	// genuinely empty result.

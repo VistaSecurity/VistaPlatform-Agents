@@ -53,7 +53,7 @@ func TestCertificateQualityFromMetadata_ReadsEveryFlag(t *testing.T) {
 	}
 }
 
-// An explicit false is an answer, not an absence (CLAUDE.md: the jq `//`
+// An explicit false is an answer, not an absence (project rules: the jq `//`
 // mistake). Both polarities: false stays false, and a missing key stays nil.
 func TestCertificateQualityFromMetadata_FalseIsAnAnswer(t *testing.T) {
 	q := CertificateQualityFromMetadata(decodeQualityFixture(t, map[string]interface{}{"cert_has_sct": false}))

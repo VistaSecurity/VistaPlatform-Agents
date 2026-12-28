@@ -81,7 +81,7 @@ const (
 // Empty fields mean "not observed", never "observed as empty". Nothing here is
 // written unconditionally, which is what lets [Coalesce] merge two
 // observations without an empty value erasing a populated one — the same rule
-// the discovery metadata envelope keeps (CLAUDE.md, "empty never wins").
+// the discovery metadata envelope keeps (project rules, "empty never wins").
 type HostObservation struct {
 	// ObservedAt is the capture timestamp of the frame the observation came
 	// from, not the time it was decoded or sent.

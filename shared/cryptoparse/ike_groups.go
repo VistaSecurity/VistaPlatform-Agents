@@ -20,7 +20,7 @@ import (
 // This file turns a vendor spelling into the IANA group and the catalogue code
 // the group is assessed under. It holds NO opinion about how strong a group is:
 // strength, deprecation and risk live on the catalogue row, where a reviewer
-// can read and correct them (CLAUDE.md, "Crypto Assessment Source of Truth").
+// can read and correct them (project rules, "Crypto Assessment Source of Truth").
 // The table only says which row a group is.
 
 // IKEGroup is one IKEv2 Key Exchange Method.

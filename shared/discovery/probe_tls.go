@@ -254,7 +254,7 @@ func tlsResultFromState(p *Prober, state tls.ConnectionState, tlsConfig *tls.Con
 			"tls_fingerprint":     fmt.Sprintf("%d-%d", state.Version, state.CipherSuite),
 			// An explicit false is an answer — the server did not ask for a
 			// client certificate — and must survive every merge downstream
-			// (CLAUDE.md "empty never wins"). Same key as the sensor's TLS
+			// (project rules "empty never wins"). Same key as the sensor's TLS
 			// enricher.
 			"server_requests_client_cert": clientCertRequested,
 		},

@@ -62,7 +62,7 @@ summarised here so this file stays the durable record):
    version` banner prints, which is not sensitive and was left as-is.
 
 **A mistake caught during this pass, kept here because the fix is the
-durable lesson (CLAUDE.md's "a check that cannot fail" principle applies to
+durable lesson (the project rules' "a check that cannot fail" principle applies to
 sanitisation scripts too, not just product code):** the first version of the
 IPv6 matcher was `(?:[0-9A-Fa-f]{1,4}:){2,7}[0-9A-Fa-f]{0,4}` — "hex digits and
 colons," full stop. Every character in a clock time or a duration is also a
@@ -71,7 +71,7 @@ timestamp) and `01:25:23` (an ARP table's Age column) and rewrote them into
 fake IPv6 addresses, corrupting two fixtures in a way that still "looked like"
 successful sanitisation — nothing errored, the substitution always "succeeded"
 in the sense that it always produced output. This is the same class of bug
-CLAUDE.md's "Replace without assert reports success" lesson names for
+the project rules' "Replace without assert reports success" lesson names for
 str.replace/sed. It was caught by manually diffing sanitised output against
 the source rather than trusting the script's own report, and fixed by
 requiring one of the real RFC 4291 IPv6 shapes (see point 2 above), which

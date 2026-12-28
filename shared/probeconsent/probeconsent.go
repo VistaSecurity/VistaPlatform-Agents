@@ -32,7 +32,7 @@
 // package reads.
 //
 // Pure Go, no CGO, no database: the standalone sensor imports it (see
-// CLAUDE.md on what the sensor may depend on), and so does sensor-manager, which
+// the project rules on what the sensor may depend on), and so does sensor-manager, which
 // builds the wire shape. Both halves therefore read the same definition.
 package probeconsent
 

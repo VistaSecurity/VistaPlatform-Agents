@@ -7,7 +7,7 @@ import "time"
 //
 // Active TLS probing (shared/discovery's ClassifyCertificateFlags and the OCSP
 // check) and the sensor's enricher write these keys at the top level of the
-// discovery metadata. CLAUDE.md requires them persisted for internal assets
+// discovery metadata. The project rules require them persisted for internal assets
 // (the certificates table) AND for external connections. They used to be read
 // by two hand-written extractors that disagreed: discovery-processor's
 // external-connections writer read all of them, and inventory-service's ingest
@@ -20,7 +20,7 @@ import "time"
 //
 // Pointer fields are ABSENT when nil. An explicit false is an answer
 // (`cert_has_sct: false` says the certificate carries no SCT) and must never be
-// collapsed into "not measured" — that is the jq `//` mistake CLAUDE.md warns
+// collapsed into "not measured" — that is the jq `//` mistake the project rules warn
 // about, and it inverts a security flag.
 type CertificateQuality struct {
 	// ValidationStatus is the leaf's chain validation verdict (valid, expired,

@@ -183,7 +183,7 @@ func enricherExceptions(sc tlsendpointtest.Scenario) []tlsendpointtest.Exception
 			Name: "server_requests_client_cert explicit false",
 			Why: "the private handshake wrote server_requests_client_cert only when true; the shared probe " +
 				"always writes it, and an explicit false (the server did not ask) is an answer that survives " +
-				"every merge downstream (CLAUDE.md \"empty never wins\").",
+				"every merge downstream (project rules \"empty never wins\").",
 			Apply: func(g map[string]any) bool {
 				return tlsendpointtest.SetIfAbsent(meta(g), "server_requests_client_cert", "bool=false")
 			},

@@ -3,7 +3,7 @@
 // against tenant-wide defaults, and how to tell whether the device has actually
 // become it.
 //
-// "Agents" is used in this package the way CLAUDE.md's vocabulary uses it —
+// "Agents" is used in this package the way the project vocabulary uses it —
 // sensors and discovery agents together. Where the two genuinely differ, the
 // field registry says so per [Runtime]; everything else is deliberately common.
 //
@@ -45,7 +45,7 @@
 // # Constraints
 //
 //   - Pure Go, no CGO, no database, no HTTP. The standalone sensor must be able
-//     to import this to interpret what it is handed (see CLAUDE.md on what the
+//     to import this to interpret what it is handed (see the project rules on what the
 //     sensor may depend on), and it cross-compiles with CGO_ENABLED=0.
 //   - No platform coupling: no pool, no NATS, no tenant context type.
 package agentconfig

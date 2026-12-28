@@ -5,7 +5,7 @@
 // (asset-inventory decision 9, 2026-09-17 morning notes).
 //
 // Everything here is pure Go and CGO-free, like every package the sensor
-// cross-compiles with libpcap disabled (CLAUDE.md, "Shared x509 extraction").
+// cross-compiles with libpcap disabled (project rules, "Shared x509 extraction").
 // os.Hostname(), runtime.GOOS/GOARCH and net.Interfaces() are all stdlib calls
 // available on every platform the sensor ships for.
 package hostid
