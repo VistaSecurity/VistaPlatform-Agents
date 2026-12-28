@@ -41,9 +41,7 @@ import (
 // TLS is for: a bearer token or a stream of audit events sent over a connection
 // that verifies nothing is readable by whoever sits in the path. `curl -k`
 // validates nothing, and a checkbox that does the same would be the easiest
-// wrong answer on the form. ([CapturePresentedChain] skips verification for
-// one diagnostic purpose — reading a chain to SHOW a person — and abandons that
-// handshake before anything is sent; it never yields a usable connection.)
+// wrong answer on the form.
 
 // ConnectorAllowPrivateEndpointsEnv is the platform operator's kill switch for
 // private-address integration targets. Set to "false", no connection may reach

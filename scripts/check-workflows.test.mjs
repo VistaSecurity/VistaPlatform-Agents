@@ -391,7 +391,7 @@ const reusableTriggerMutations = {
   'pull_request added': (t) => replaceOnce(t, 'on:\n', 'on:\n  pull_request:\n'),
   'workflow_dispatch added': (t) => replaceOnce(t, 'on:\n', 'on:\n  workflow_dispatch:\n'),
   'schedule added': (t) => replaceOnce(t, 'on:\n', "on:\n  schedule:\n    - cron: '17 3 * * *'\n"),
-  'the list form [workflow_call, push]': (t) => replaceOnce(t, /on:\n  workflow_call:\n(?:    .*\n|      .*\n|        .*\n)*?(?=permissions:)/.exec(t)[0], 'on: [workflow_call, push]\n'),
+  'the list form [workflow_call, push]': (t) => replaceOnce(t, /on:\n  workflow_call:\n(?:    .*\n)*?(?=permissions:)/.exec(t)[0], 'on: [workflow_call, push]\n'),
 };
 
 for (const [name, mutate] of Object.entries(reusableTriggerMutations)) {
