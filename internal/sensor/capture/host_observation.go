@@ -35,7 +35,7 @@ import (
 // When the channel is full the frame is DROPPED and counted — never queued,
 // never blocked. The drop counter goes out on the heartbeat, because a
 // pipeline silently discarding half the segment is precisely the "reports
-// success while doing nothing" failure mode CLAUDE.md warns about.
+// success while doing nothing" failure mode the project rules warn about.
 //
 // # Why frames are coalesced
 //

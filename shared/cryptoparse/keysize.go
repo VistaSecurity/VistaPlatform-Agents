@@ -96,7 +96,7 @@ func KeyAlgorithmFamily(name string) KexFamily {
 //
 // Everything else about how risky an algorithm is comes from the catalogue and
 // must keep coming from there: "To change how risky an algorithm is, edit the
-// catalogue row, not Go code" (CLAUDE.md). Both lived in inventory-service's
+// catalogue row, not Go code" (project rules). Both lived in inventory-service's
 // weak-crypto detector; they are here so the `crypto` finding producer can make
 // the same judgement about a CERTIFICATE's key and signature without holding a
 // second opinion, and the detector forwards to them.

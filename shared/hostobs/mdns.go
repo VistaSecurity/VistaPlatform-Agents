@@ -13,8 +13,8 @@ package hostobs
 //
 // TXT records are NOT read. They hold vendor-defined key/value pairs of
 // unbounded shape and arbitrary content — printer job names have turned up in
-// them — which is exactly the unbounded pattern-matched material CLAUDE.md
-// says not to store.
+// them — which is exactly the unbounded pattern-matched material the project rules
+// say not to store.
 //
 // Queries are skipped for the same reason DNS queries are: an mDNS question
 // records what a device is looking for, and "_homekit._tcp queries from this

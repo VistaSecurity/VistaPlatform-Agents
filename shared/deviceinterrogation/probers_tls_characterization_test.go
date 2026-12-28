@@ -238,7 +238,7 @@ func tlsProberExceptions(t testing.TB, sc tlsendpointtest.Scenario, withVersions
 		ex = append(ex, tlsendpointtest.Exception{
 			Name: "server_requests_client_cert recorded",
 			Why: "the private handshake did not record whether the server asked for a client certificate; the " +
-				"shared probe always does, an explicit false when it did not ask (CLAUDE.md \"empty never wins\").",
+				"shared probe always does, an explicit false when it did not ask (project rules \"empty never wins\").",
 			Apply: func(g map[string]any) bool {
 				return tlsendpointtest.SetIfAbsent(meta(g), "server_requests_client_cert", "bool=false")
 			},

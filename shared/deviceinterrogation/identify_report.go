@@ -60,7 +60,7 @@ func ParseAgentCapabilities(header string) map[string]bool {
 // It is an ALLOWLIST. Every field is named, and nothing a vendor answered
 // reaches it except through these fields — so an identification can never
 // carry a credential, a key or a configuration blob home, whatever the vendor
-// response held. (CLAUDE.md "Collect posture, never key material": layer 2,
+// response held. (project rules "Collect posture, never key material": layer 2,
 // project the response.)
 type IdentificationReport struct {
 	Vendor          string `json:"vendor,omitempty"`

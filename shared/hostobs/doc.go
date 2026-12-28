@@ -3,7 +3,7 @@
 //
 // It is the single source for those decoders. The standalone sensor
 // (sensor/internal/capture) and pcap-processor both call it, because the
-// Discovery Pipeline Principles in CLAUDE.md require the two runtimes to share
+// Discovery Pipeline Principles in the project rules require the two runtimes to share
 // source rather than maintain parallel copies — the sensor and its in-cluster
 // counterpart have already drifted apart once by forking a decoder.
 //
@@ -49,7 +49,7 @@
 //     this package has not been taught is discarded structurally.
 //   - mDNS: TXT records are not decoded. They carry vendor-defined key/value
 //     pairs of unbounded shape, which is exactly the "pattern-matched config"
-//     CLAUDE.md forbids storing.
+//     the project rules forbid storing.
 //   - LLDP/CDP: the free-text system description and software version are
 //     truncated to [MaxDescriptionLen] and passed through [redact.TextPEM],
 //     because a private key pasted into a device's description field has

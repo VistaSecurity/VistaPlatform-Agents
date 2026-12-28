@@ -27,7 +27,7 @@ func TestResolvePrecedence(t *testing.T) {
 }
 
 // An explicit false must beat a fleet default of true. This is the three-valued
-// trap CLAUDE.md keeps finding: treat "false" as "unset" and a device can never
+// trap the project rules keep finding: treat "false" as "unset" and a device can never
 // be told to turn something off while the fleet has it on.
 func TestExplicitFalseBeatsATrueFleetDefault(t *testing.T) {
 	eff := Effective(RuntimeSensor,

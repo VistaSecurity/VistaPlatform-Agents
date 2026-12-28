@@ -11,7 +11,7 @@ package discovery
 // Safety stance: every probe here uses the protocol's own well-known
 // discovery method (Modbus Function 43/14, OPC UA Hello, EtherNet/IP List
 // Identity, BACnet Who-Is). These are the methods OT vendors document for
-// asset enumeration; they do not write or change device state. Per CLAUDE.md
+// asset enumeration; they do not write or change device state. Per the project rules
 // and the OT design doc, we explicitly do NOT add active probes for
 // protocols that lack a safe well-known probe (DNP3, MMS, ICCP, S7).
 //

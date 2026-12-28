@@ -1850,7 +1850,7 @@ func (pc *PacketCapture) analyzeCertificate(payload []byte, discovery *models.Cr
 	}
 
 	// Emit the leaf in the canonical `certificates` array — the single shape
-	// every discovery path produces (CLAUDE.md, *Single certificate format*),
+	// every discovery path produces (project rules, *Single certificate format*),
 	// built by the same shared extractor the reassembling parser next door
 	// uses, so the two passive paths cannot describe a certificate differently.
 	//

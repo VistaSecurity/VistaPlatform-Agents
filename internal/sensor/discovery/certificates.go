@@ -282,7 +282,7 @@ func calculateKeySize(pubKey interface{}) int {
 }
 
 // CertificateInfoMaps renders a certificate chain in the canonical
-// `certificates` array shape every discovery path emits (see CLAUDE.md,
+// `certificates` array shape every discovery path emits (see the project rules,
 // "Single certificate format"). The TLS enricher and the passive capture
 // path share it so they cannot drift.
 func CertificateInfoMaps(certs []models.CertificateInfo) []interface{} {

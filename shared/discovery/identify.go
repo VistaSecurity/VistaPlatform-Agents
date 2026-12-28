@@ -50,7 +50,7 @@ package discovery
 // Raw banner bytes are NEVER retained. A banner we recognise yields a service
 // hint; a banner we do not recognise yields only its length. Keeping the bytes
 // of an unknown service's greeting would be collecting data we cannot read and
-// have no use for (CLAUDE.md "Collect posture, never key material").
+// have no use for (project rules "Collect posture, never key material").
 
 import (
 	"context"

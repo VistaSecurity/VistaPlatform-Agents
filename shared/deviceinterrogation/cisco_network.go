@@ -11,7 +11,7 @@ import (
 
 // Cisco interfaces, addresses, VLANs and ARP as objects (DCIM row 1.5c).
 //
-// Five commands, each read-only and each asked narrowly (CLAUDE.md "don't
+// Five commands, each read-only and each asked narrowly (project rules "don't
 // retrieve it"):
 //
 //   - `show interfaces` — states, MAC, address with its length, MTU, the
