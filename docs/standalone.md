@@ -103,7 +103,11 @@ privileges, and drops nothing however large the file is.
 TLS, SSH, QUIC and WireGuard are recognised on any port, by the first bytes of
 the handshake: a Kubernetes API server on 6443, SSH on 2222 or on 443, DNS over
 QUIC on 853. Such an observation carries `"identified_by": "handshake"` in its
-metadata. The other protocols are decoded on their usual ports. A capture file
+metadata. The other protocols are decoded on their usual ports. The industrial
+TCP ports (102, 502, 4840, 5094, 20000, 44818) carry their protocol in plaintext
+or inside TLS, and each connection is recorded as what its first bytes show: the
+plaintext protocol, or TLS with what was negotiated. A TLS record there does not
+name the protocol inside, which the port alone does not prove. A capture file
 is read whole, so a connection recognised by its handshake is followed to the
 end. `--known-ports-only` decodes the sensor's listed ports and nothing else.
 

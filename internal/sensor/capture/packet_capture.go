@@ -108,8 +108,13 @@ type PacketCapture struct {
 	enipAssembler      *tcpassembly.Assembler
 	hartipFactory      *HARTIPStreamFactory
 	hartipAssembler    *tcpassembly.Assembler
-	starttlsPorts      []int         // resolved list (defaults applied) for routing + factory parity
-	extraTLSPorts      extraTLSPorts // capture.extraPortsToMonitor, classified as TLS (never overrides a built-in port)
+	// otTLS tells TLS from plaintext on the industrial ports; otTLSAssembler
+	// reassembles what no plaintext decoder takes there: the servers' half of
+	// each connection, and both halves where the decoder is off. See ot_tls.go.
+	otTLS          *otConnections
+	otTLSAssembler *tcpassembly.Assembler
+	starttlsPorts  []int         // resolved list (defaults applied) for routing + factory parity
+	extraTLSPorts  extraTLSPorts // capture.extraPortsToMonitor, classified as TLS (never overrides a built-in port)
 	// hostObs decodes ARP/DHCP/mDNS/NetBIOS/DNS/LLDP/CDP into host
 	// observations on its own goroutine. nil when the feature is off, which
 	// is the only condition the capture path checks — see Offer.
@@ -219,11 +224,17 @@ func newPacketCapture(cfg *config.Config, discoveryBuffer int) *PacketCapture {
 		krbTCPAssembler.MaxBufferedPagesPerConnection = 8
 		krbTCPAssembler.MaxBufferedPagesTotal = 500
 	}
+	// Industrial ports: each decoder below is fed through otTLS, which tells
+	// TLS from plaintext per connection. See ot_tls.go.
+	otTLS := newOTConnections(streamFactory)
+	otTLSAssembler := tcpassembly.NewAssembler(tcpassembly.NewStreamPool(otTLS.decoder(nil)))
+	otTLSAssembler.MaxBufferedPagesPerConnection = 16
+	otTLSAssembler.MaxBufferedPagesTotal = 1000
 	var modbusFactory *ModbusStreamFactory
 	var modbusAssembler *tcpassembly.Assembler
 	if cfg.Capture.EnableModbus {
 		modbusFactory = NewModbusStreamFactory(discoveries, cfg.SensorID, connCache)
-		modbusPool := tcpassembly.NewStreamPool(modbusFactory)
+		modbusPool := tcpassembly.NewStreamPool(otTLS.decoder(modbusFactory))
 		modbusAssembler = tcpassembly.NewAssembler(modbusPool)
 		modbusAssembler.MaxBufferedPagesPerConnection = 4
 		modbusAssembler.MaxBufferedPagesTotal = 200
@@ -232,7 +243,7 @@ func newPacketCapture(cfg *config.Config, discoveryBuffer int) *PacketCapture {
 	var mmsAssembler *tcpassembly.Assembler
 	if cfg.Capture.EnableMMS {
 		mmsFactory = NewMMSStreamFactory(discoveries, cfg.SensorID, connCache)
-		mmsPool := tcpassembly.NewStreamPool(mmsFactory)
+		mmsPool := tcpassembly.NewStreamPool(otTLS.decoder(mmsFactory))
 		mmsAssembler = tcpassembly.NewAssembler(mmsPool)
 		mmsAssembler.MaxBufferedPagesPerConnection = 8
 		mmsAssembler.MaxBufferedPagesTotal = 500
@@ -241,7 +252,7 @@ func newPacketCapture(cfg *config.Config, discoveryBuffer int) *PacketCapture {
 	var dnp3Assembler *tcpassembly.Assembler
 	if cfg.Capture.EnableDNP3 {
 		dnp3Factory = NewDNP3StreamFactory(discoveries, cfg.SensorID, connCache)
-		dnp3Pool := tcpassembly.NewStreamPool(dnp3Factory)
+		dnp3Pool := tcpassembly.NewStreamPool(otTLS.decoder(dnp3Factory))
 		dnp3Assembler = tcpassembly.NewAssembler(dnp3Pool)
 		dnp3Assembler.MaxBufferedPagesPerConnection = 8
 		dnp3Assembler.MaxBufferedPagesTotal = 500
@@ -250,7 +261,7 @@ func newPacketCapture(cfg *config.Config, discoveryBuffer int) *PacketCapture {
 	var opcuaAssembler *tcpassembly.Assembler
 	if cfg.Capture.EnableOPCUA {
 		opcuaFactory = NewOPCUAStreamFactory(discoveries, cfg.SensorID, connCache)
-		opcuaPool := tcpassembly.NewStreamPool(opcuaFactory)
+		opcuaPool := tcpassembly.NewStreamPool(otTLS.decoder(opcuaFactory))
 		opcuaAssembler = tcpassembly.NewAssembler(opcuaPool)
 		opcuaAssembler.MaxBufferedPagesPerConnection = 8
 		opcuaAssembler.MaxBufferedPagesTotal = 500
@@ -259,7 +270,7 @@ func newPacketCapture(cfg *config.Config, discoveryBuffer int) *PacketCapture {
 	var enipAssembler *tcpassembly.Assembler
 	if cfg.Capture.EnableENIP {
 		enipFactory = NewENIPStreamFactory(discoveries, cfg.SensorID, connCache)
-		enipPool := tcpassembly.NewStreamPool(enipFactory)
+		enipPool := tcpassembly.NewStreamPool(otTLS.decoder(enipFactory))
 		enipAssembler = tcpassembly.NewAssembler(enipPool)
 		enipAssembler.MaxBufferedPagesPerConnection = 8
 		enipAssembler.MaxBufferedPagesTotal = 500
@@ -268,7 +279,7 @@ func newPacketCapture(cfg *config.Config, discoveryBuffer int) *PacketCapture {
 	var hartipAssembler *tcpassembly.Assembler
 	if cfg.Capture.EnableHARTIP {
 		hartipFactory = NewHARTIPStreamFactory(discoveries, cfg.SensorID, connCache)
-		hartipPool := tcpassembly.NewStreamPool(hartipFactory)
+		hartipPool := tcpassembly.NewStreamPool(otTLS.decoder(hartipFactory))
 		hartipAssembler = tcpassembly.NewAssembler(hartipPool)
 		hartipAssembler.MaxBufferedPagesPerConnection = 8
 		hartipAssembler.MaxBufferedPagesTotal = 500
@@ -316,6 +327,8 @@ func newPacketCapture(cfg *config.Config, discoveryBuffer int) *PacketCapture {
 		opcuaAssembler:     opcuaAssembler,
 		enipFactory:        enipFactory,
 		enipAssembler:      enipAssembler,
+		otTLS:              otTLS,
+		otTLSAssembler:     otTLSAssembler,
 		hartipFactory:      hartipFactory,
 		hartipAssembler:    hartipAssembler,
 		starttlsPorts:      starttlsPorts,
@@ -491,6 +504,9 @@ func (pc *PacketCapture) flushAssemblersOlderThan(cutoff time.Time) {
 	pc.assemblerMu.Lock()
 	defer pc.assemblerMu.Unlock()
 	for _, a := range []*tcpassembly.Assembler{
+		// First: a server's half that is TLS keeps the client's half, flushed
+		// after it, from being read as plaintext.
+		pc.otTLSAssembler,
 		pc.assembler, pc.sshAssembler, pc.starttlsAssembler, pc.smbAssembler,
 		pc.krbTCPAssembler, pc.modbusAssembler, pc.mmsAssembler, pc.dnp3Assembler,
 		pc.opcuaAssembler, pc.enipAssembler, pc.hartipAssembler,
@@ -499,6 +515,7 @@ func (pc *PacketCapture) flushAssemblersOlderThan(cutoff time.Time) {
 			a.FlushOlderThan(cutoff)
 		}
 	}
+	pc.otTLS.evictOlderThan(cutoff)
 	if pc.anyPort != nil {
 		pc.anyPort.evictOlderThan(cutoff)
 	}
@@ -615,6 +632,7 @@ func (pc *PacketCapture) stop() {
 	pc.flushWg.Wait()
 
 	pc.assemblerMu.Lock()
+	pc.otTLSAssembler.FlushAll() // before the OT decoders: see flushAssemblersOlderThan
 	pc.assembler.FlushAll()
 	pc.sshAssembler.FlushAll()
 	if pc.starttlsAssembler != nil {
@@ -830,9 +848,9 @@ func planCapture(cfg *config.Config) capturePlan {
 			tcpExtra = append(tcpExtra, "tcp port 802")
 		}
 	}
-	// MMS / ICCP on 102 — routes to BOTH the MMS assembler (plaintext path)
-	// and the TLS assembler (TLS-wrapped MMS / ICCP per IEC 62351-3). One
-	// or the other fires depending on the wire bytes.
+	// MMS / ICCP on 102, plaintext or inside TLS (IEC 62351-3). This port and
+	// the industrial ones below are always admitted whole: which of the two a
+	// connection is gets decided from its first bytes (ot_tls.go).
 	if cfg.Capture.EnableMMS {
 		tcpExtra = append(tcpExtra, "tcp port 102")
 	}
@@ -1241,6 +1259,9 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 		// paths have their own tables).
 		protocol = pc.tcpProtocolForPort(port)
 	}
+	// otTLSOnly is set for a segment on an industrial port that can only be of
+	// interest as TLS: a reply, or either direction where the decoder is off.
+	otTLSOnly := isOTTCPProtocol(protocol) && pc.otDecoderAssembler(protocol) == nil
 	if protocol == "" && packet.Layer(layers.LayerTypeTCP) != nil {
 		// A server -> client TLS segment: its destination is the client's
 		// ephemeral port, so only its SOURCE port names the service. Those
@@ -1255,11 +1276,17 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 		// negotiate RESPONSE (the only message that decoder reads), the
 		// ServerHello after a STARTTLS upgrade, and the Kerberos reply that
 		// names the encryption type the KDC chose. Each of those factories
-		// orients a flow itself. The OT decoders are left as they were:
-		// nothing in their records comes from a reply.
+		// orients a flow itself. A reply from an industrial port is read only
+		// to see whether the connection is TLS, and then by the TLS decoder;
+		// the plaintext OT decoders are not given it, as nothing in their
+		// records comes from a reply.
 		switch p := pc.tcpProtocolForPort(getPortNumber(srcPort)); p {
 		case "TLS", "SSH", "STARTTLS", "SMB", "Kerberos":
 			protocol = p
+		default:
+			if isOTTCPProtocol(p) {
+				protocol, otTLSOnly = p, true
+			}
 		}
 	}
 
@@ -1412,22 +1439,22 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 			if protocol == "Kerberos" && pc.kerberosTCPFactory != nil {
 				pc.kerberosTCPFactory.RegisterIfaceForFlow(flowKey, iface)
 			}
-			if protocol == "Modbus" && pc.modbusFactory != nil {
+			if protocol == "Modbus" && pc.modbusFactory != nil && !otTLSOnly {
 				pc.modbusFactory.RegisterIfaceForFlow(flowKey, iface)
 			}
-			if protocol == "MMS" && pc.mmsFactory != nil {
+			if protocol == "MMS" && pc.mmsFactory != nil && !otTLSOnly {
 				pc.mmsFactory.RegisterIfaceForFlow(flowKey, iface)
 			}
-			if protocol == "DNP3" && pc.dnp3Factory != nil {
+			if protocol == "DNP3" && pc.dnp3Factory != nil && !otTLSOnly {
 				pc.dnp3Factory.RegisterIfaceForFlow(flowKey, iface)
 			}
-			if protocol == "OPC_UA" && pc.opcuaFactory != nil {
+			if protocol == "OPC_UA" && pc.opcuaFactory != nil && !otTLSOnly {
 				pc.opcuaFactory.RegisterIfaceForFlow(flowKey, iface)
 			}
-			if protocol == "EtherNet_IP" && pc.enipFactory != nil {
+			if protocol == "EtherNet_IP" && pc.enipFactory != nil && !otTLSOnly {
 				pc.enipFactory.RegisterIfaceForFlow(flowKey, iface)
 			}
-			if protocol == "HART_IP" && pc.hartipFactory != nil {
+			if protocol == "HART_IP" && pc.hartipFactory != nil && !otTLSOnly {
 				pc.hartipFactory.RegisterIfaceForFlow(flowKey, iface)
 			}
 			pc.assemblerMu.Lock()
@@ -1441,7 +1468,16 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 					primeAssemblerReverse(a, networkLayer.NetworkFlow(), tcp, packet.Metadata().Timestamp)
 				}
 			}
-			if protocol == "SSH" {
+			if otTLSOnly || isOTTCPProtocol(protocol) {
+				pc.primeOT(protocol, otTLSOnly, networkLayer.NetworkFlow(), tcp, packet.Metadata().Timestamp)
+			}
+			if otTLSOnly {
+				pc.otTLSAssembler.AssembleWithTimestamp(
+					networkLayer.NetworkFlow(),
+					tcp,
+					packet.Metadata().Timestamp,
+				)
+			} else if protocol == "SSH" {
 				pc.sshAssembler.AssembleWithTimestamp(
 					networkLayer.NetworkFlow(),
 					tcp,
@@ -1471,20 +1507,8 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 					tcp,
 					packet.Metadata().Timestamp,
 				)
-			} else if protocol == "MMS" {
-				// Port 102 dual-route: feed the MMS assembler (plaintext
-				// path — TPKT/COTP framing) AND the TLS assembler
-				// (TLS-wrapped MMS / ICCP per IEC 62351-3). One emits a
-				// discovery; the other silently no-ops because the wire
-				// bytes don't match its protocol.
-				if pc.mmsAssembler != nil {
-					pc.mmsAssembler.AssembleWithTimestamp(
-						networkLayer.NetworkFlow(),
-						tcp,
-						packet.Metadata().Timestamp,
-					)
-				}
-				pc.assembler.AssembleWithTimestamp(
+			} else if protocol == "MMS" && pc.mmsAssembler != nil {
+				pc.mmsAssembler.AssembleWithTimestamp(
 					networkLayer.NetworkFlow(),
 					tcp,
 					packet.Metadata().Timestamp,
@@ -2010,6 +2034,60 @@ func (pc *PacketCapture) tcpProtocolForPort(port int) string {
 	return pc.extraTLSPorts.protocol(port, pc.starttlsPorts)
 }
 
+// otDecoderAssembler is the assembler that feeds an industrial protocol's
+// plaintext decoder, or nil when it is off.
+func (pc *PacketCapture) otDecoderAssembler(protocol string) *tcpassembly.Assembler {
+	switch protocol {
+	case "Modbus":
+		return pc.modbusAssembler
+	case "MMS":
+		return pc.mmsAssembler
+	case "DNP3":
+		return pc.dnp3Assembler
+	case "OPC_UA":
+		return pc.opcuaAssembler
+	case "EtherNet_IP":
+		return pc.enipAssembler
+	case "HART_IP":
+		return pc.hartipAssembler
+	}
+	return nil
+}
+
+// primeOT opens both directions of a connection on an industrial port whose
+// hello was captured and whose SYN was not (the capture began in between, or
+// the port's decoder is off and the filter admits only the hello), as the
+// any-port path does for a connection it recognises (see primeAssembler): the hello is then read at
+// once, and its answer joins it. A direction already being read is left alone.
+// Must be called with assemblerMu held.
+func (pc *PacketCapture) primeOT(protocol string, tlsOnly bool, netFlow gopacket.Flow, tcp *layers.TCP, at time.Time) {
+	if tlsHelloKind(tcp.Payload) == 0 {
+		return
+	}
+	flow := tlsFlowKey{net: netFlow, transport: tcp.TransportFlow()}
+	if !pc.otTLS.begun(flow) {
+		a := pc.otDecoderAssembler(protocol)
+		if tlsOnly {
+			a = pc.otTLSAssembler
+		}
+		primeAssembler(a, netFlow, tcp, at)
+	}
+	if !tcp.ACK || pc.otTLS.begun(flow.reverse()) {
+		return
+	}
+	// The other direction's packets are dispatched by their own destination,
+	// which is this packet's source.
+	back := pc.tcpProtocolForPort(int(tcp.SrcPort))
+	a := pc.otDecoderAssembler(back)
+	if a == nil {
+		if back != "" && !isOTTCPProtocol(back) {
+			return
+		}
+		a = pc.otTLSAssembler
+	}
+	primeAssemblerReverse(a, netFlow, tcp, at)
+}
+
 func getPortNumber(portStr string) int {
 	n, err := strconv.Atoi(portStr)
 	if err != nil {
@@ -2037,8 +2115,8 @@ func getProtocolFromPort(port int, enableSTARTTLS bool, starttlsPorts []int) str
 	case 802:
 		return "TLS" // Modbus/TLS (RFC 8184) — TLS assembler handles cert + IEC 62351 classification
 	case 102:
-		// MMS / ICCP (IEC 61850 / TASE.2). Returning "MMS" makes the dispatch
-		// route to the MMS assembler AND the TLS assembler — see analyzePacket.
+		// MMS / ICCP (IEC 61850 / TASE.2). Like the other industrial ports it
+		// names the plaintext protocol; TLS there is told by content (ot_tls.go).
 		return "MMS"
 	case 20000:
 		return "DNP3"

@@ -30,6 +30,11 @@ type tlsFlowKey struct {
 	net, transport gopacket.Flow
 }
 
+// reverse is the same connection seen from the other side.
+func (k tlsFlowKey) reverse() tlsFlowKey {
+	return tlsFlowKey{net: k.net.Reverse(), transport: k.transport.Reverse()}
+}
+
 // tlsSessionState tracks the state of a TLS handshake across multiple packets
 type tlsSessionState struct {
 	sessionID  string
@@ -157,9 +162,14 @@ func NewTLSStreamFactory(discoveries chan<- *models.CryptoDiscovery, sensorID st
 // classifyPort is the TCP port->protocol decision for a flow's server side:
 // the built-in table first, then operator-declared extra TLS ports. An empty
 // result leaves the session without a protocol, and a session without one is
-// never emitted.
+// never emitted. An industrial port has no result: what it names is the
+// protocol of its plaintext connections, and a connection that is TLS there is
+// named by its handshake (see ot_tls.go).
 func (f *TLSStreamFactory) classifyPort(port int) string {
 	if p := getProtocolFromPort(port, f.enableSTARTTLS, f.starttlsPorts); p != "" {
+		if isOTTCPProtocol(p) {
+			return ""
+		}
 		return p
 	}
 	return f.extraPorts.protocol(port, f.starttlsPorts)
@@ -226,21 +236,36 @@ func (f *TLSStreamFactory) New(netFlow, transportFlow gopacket.Flow) tcpassembly
 // keyed and shared exactly as New's are, and is marked so the discovery says
 // how the TLS was reached. key is the flow's client -> server orientation.
 func (f *TLSStreamFactory) adoptSTARTTLS(key tlsFlowKey, fromServer bool, plainProtocol string, port int) *TLSStream {
+	return f.adopt(key, fromServer, func(state *tlsSessionState) {
+		state.starttlsDetected = true
+		state.starttlsProtocol = plainProtocol
+		state.starttlsPort = port
+	})
+}
+
+// adoptByContent returns the TLSStream for one direction of a connection that
+// its bytes, not its port, showed to be TLS. key is the flow's client ->
+// server orientation.
+func (f *TLSStreamFactory) adoptByContent(key tlsFlowKey, fromServer bool) *TLSStream {
+	return f.adopt(key, fromServer, func(state *tlsSessionState) { state.byContent = true })
+}
+
+// adopt joins one direction of a connection to its TLS session. mark is called
+// on a session this creates.
+func (f *TLSStreamFactory) adopt(key tlsFlowKey, fromServer bool, mark func(*tlsSessionState)) *TLSStream {
 	f.mu.Lock()
 	state, ok := f.sessions[key]
 	if !ok {
 		state = &tlsSessionState{
-			sessionID:        uuid.New().String(),
-			serverIP:         key.net.Dst().String(),
-			serverPort:       portFromEndpoint(key.transport.Dst()),
-			clientIP:         key.net.Src().String(),
-			protocol:         protoTLS,
-			handshakeTypes:   make(map[uint8]bool),
-			lastSeen:         time.Now(),
-			starttlsDetected: true,
-			starttlsProtocol: plainProtocol,
-			starttlsPort:     port,
+			sessionID:      uuid.New().String(),
+			serverIP:       key.net.Dst().String(),
+			serverPort:     portFromEndpoint(key.transport.Dst()),
+			clientIP:       key.net.Src().String(),
+			protocol:       protoTLS,
+			handshakeTypes: make(map[uint8]bool),
+			lastSeen:       time.Now(),
 		}
+		mark(state)
 		f.sessions[key] = state
 	}
 	state.openStreams++
