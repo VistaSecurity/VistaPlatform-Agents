@@ -36,17 +36,17 @@ import (
 // wrote become the segments. The server's flight, the certificate and the
 // ciphertext after it are therefore what a real peer sends.
 
-// otPort is one industrial TCP port: the switch that turns its plaintext
+// otTLSPort is one industrial TCP port: the switch that turns its plaintext
 // decoder on, a request its decoder reads, and the record that makes.
-type otPort struct {
+type otTLSPort struct {
 	port              int
 	enable            func(*config.CaptureConfig)
 	request           []byte
 	protocol, version string
 }
 
-func otPorts() []otPort {
-	return []otPort{
+func otTLSPorts() []otTLSPort {
+	return []otTLSPort{
 		{102, func(c *config.CaptureConfig) { c.EnableMMS = true }, buildCRPDU([]byte{0x00, 0x01}, []byte{0x00, 0x02}), "MMS", ""},
 		{502, func(c *config.CaptureConfig) { c.EnableModbus = true }, buildModbusFrame(7, 1, 3, 4), "Modbus", "ModbusTCP"},
 		{4840, func(c *config.CaptureConfig) { c.EnableOPCUA = true }, buildOPCUAOPN("http://opcfoundation.org/UA/SecurityPolicy#None"), "OPC_UA", "None"},
@@ -56,10 +56,10 @@ func otPorts() []otPort {
 	}
 }
 
-// otConfig turns every industrial decoder on.
-func otConfig(mutate func(*config.CaptureConfig)) *config.Config {
+// otTLSConfig turns every industrial decoder on.
+func otTLSConfig(mutate func(*config.CaptureConfig)) *config.Config {
 	cfg := plainConfig()
-	for _, p := range otPorts() {
+	for _, p := range otTLSPorts() {
 		p.enable(&cfg.Capture)
 	}
 	if mutate != nil {
@@ -172,9 +172,9 @@ func realTLS(t *testing.T, version uint16, messages int, clientCert bool) []step
 	return append([]step(nil), steps...)
 }
 
-// connection turns a connection's writes into its packets: the TCP handshake,
+// otTLSPackets turns a connection's writes into its packets: the TCP handshake,
 // segments of at most size bytes, and a FIN from each side.
-func connection(t *testing.T, clientPort, serverPort, size int, steps []step) []gopacket.Packet {
+func otTLSPackets(t *testing.T, clientPort, serverPort, size int, steps []step) []gopacket.Packet {
 	t.Helper()
 	cSeq, sSeq := uint32(1000), uint32(9000)
 	pkts := []gopacket.Packet{
@@ -201,9 +201,9 @@ func connection(t *testing.T, clientPort, serverPort, size int, steps []step) []
 		finSegment(t, bidiServerIP, bidiClientIP, serverPort, clientPort, sSeq, cSeq+1))
 }
 
-// capturePackets decodes packets and stops the capture, as a sensor does, and
+// otTLSCapture decodes packets and stops the capture, as a sensor does, and
 // returns every record of any protocol.
-func capturePackets(cfg *config.Config, pkts []gopacket.Packet) []*models.CryptoDiscovery {
+func otTLSCapture(cfg *config.Config, pkts []gopacket.Packet) []*models.CryptoDiscovery {
 	pc := NewPacketCapture(cfg)
 	for _, p := range pkts {
 		pc.analyzePacket(p, "eth0")
@@ -269,11 +269,11 @@ func TestOTPortTLSIsRecordedFromBothDirections(t *testing.T) {
 	}
 	for name, version := range tlsVersions() {
 		steps := realTLS(t, version, 3, false)
-		for _, p := range otPorts() {
+		for _, p := range otTLSPorts() {
 			for mode, mutate := range modes {
 				t.Run(fmt.Sprintf("%s/%d/%s", name, p.port, mode), func(t *testing.T) {
-					pkts := connection(t, bidiClientPort, p.port, 1400, steps)
-					assertOneTLSRecord(t, capturePackets(otConfig(mutate), pkts), p.port, version)
+					pkts := otTLSPackets(t, bidiClientPort, p.port, 1400, steps)
+					assertOneTLSRecord(t, otTLSCapture(otTLSConfig(mutate), pkts), p.port, version)
 				})
 			}
 		}
@@ -285,13 +285,13 @@ func TestOTPortTLSIsRecordedFromBothDirections(t *testing.T) {
 func TestOTPortTLSIsRecordedWithTheDecoderOff(t *testing.T) {
 	for name, version := range tlsVersions() {
 		steps := realTLS(t, version, 1, false)
-		for _, p := range otPorts() {
+		for _, p := range otTLSPorts() {
 			for _, anyPort := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%d/any-port=%v", name, p.port, anyPort), func(t *testing.T) {
 					cfg := plainConfig()
 					cfg.Capture.AnyPortHandshakes = anyPort
-					assertOneTLSRecord(t, capturePackets(cfg, connection(t, bidiClientPort, p.port, 1400, steps)), p.port, version)
-					if got := capturePackets(cfg, connection(t, bidiClientPort, p.port, 1400, []step{{false, p.request}})); len(got) != 0 {
+					assertOneTLSRecord(t, otTLSCapture(cfg, otTLSPackets(t, bidiClientPort, p.port, 1400, steps)), p.port, version)
+					if got := otTLSCapture(cfg, otTLSPackets(t, bidiClientPort, p.port, 1400, []step{{false, p.request}})); len(got) != 0 {
 						t.Errorf("a plaintext connection made %d records with the decoder off, want none", len(got))
 					}
 				})
@@ -318,7 +318,7 @@ func TestOTPortTLSWithTheDecoderOffNeedsOnlyTheHellos(t *testing.T) {
 // The client's certificate is read from the client's half.
 func TestOTPortMutualTLS(t *testing.T) {
 	steps := realTLS(t, tls.VersionTLS12, 1, true)
-	got := capturePackets(otConfig(nil), connection(t, bidiClientPort, 20000, 1400, steps))
+	got := otTLSCapture(otTLSConfig(nil), otTLSPackets(t, bidiClientPort, 20000, 1400, steps))
 	for _, d := range got {
 		if d.Protocol != "TLS" {
 			t.Errorf("a TLS connection made a %s record", d.Protocol)
@@ -336,10 +336,10 @@ func TestTLSNextToTheDNP3PortNeedsAnyPortRecognition(t *testing.T) {
 		steps := realTLS(t, version, 1, false)
 		for _, port := range []int{19998, 19999} {
 			t.Run(fmt.Sprintf("%s/%d", name, port), func(t *testing.T) {
-				pkts := connection(t, bidiClientPort, port, 1400, steps)
-				on := otConfig(func(c *config.CaptureConfig) { c.AnyPortHandshakes = true })
-				assertOneTLSRecord(t, capturePackets(on, pkts), port, version)
-				if got := capturePackets(otConfig(nil), pkts); len(got) != 0 {
+				pkts := otTLSPackets(t, bidiClientPort, port, 1400, steps)
+				on := otTLSConfig(func(c *config.CaptureConfig) { c.AnyPortHandshakes = true })
+				assertOneTLSRecord(t, otTLSCapture(on, pkts), port, version)
+				if got := otTLSCapture(otTLSConfig(nil), pkts); len(got) != 0 {
 					t.Errorf("%d records with any-port recognition off, want none", len(got))
 				}
 			})
@@ -365,13 +365,13 @@ func withoutIDs(d *models.CryptoDiscovery) models.CryptoDiscovery {
 // the same protocol. A decoder of its own, fed directly, says what the record
 // has to be.
 func TestOTPortPlaintextIsDecodedAsBefore(t *testing.T) {
-	for _, p := range otPorts() {
+	for _, p := range otTLSPorts() {
 		for _, size := range []int{1400, 5, 1} {
 			for _, anyPort := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%d/%d-byte segments/any-port=%v", p.port, size, anyPort), func(t *testing.T) {
-					cfg := otConfig(func(c *config.CaptureConfig) { c.AnyPortHandshakes = anyPort })
+					cfg := otTLSConfig(func(c *config.CaptureConfig) { c.AnyPortHandshakes = anyPort })
 					steps := []step{{false, p.request}, {true, p.request}, {false, p.request}, {true, p.request}}
-					got := capturePackets(cfg, connection(t, bidiClientPort, p.port, size, steps))
+					got := otTLSCapture(cfg, otTLSPackets(t, bidiClientPort, p.port, size, steps))
 					if len(got) != 1 {
 						t.Fatalf("got %d records, want 1", len(got))
 					}
@@ -383,7 +383,7 @@ func TestOTPortPlaintextIsDecodedAsBefore(t *testing.T) {
 					if d.RawMetadata["interface"] != "eth0" {
 						t.Errorf("interface = %v, want eth0", d.RawMetadata["interface"])
 					}
-					whole := capturePackets(otConfig(nil), connection(t, bidiClientPort, p.port, 1400, steps[:1]))
+					whole := otTLSCapture(otTLSConfig(nil), otTLSPackets(t, bidiClientPort, p.port, 1400, steps[:1]))
 					if len(whole) != 1 || !reflect.DeepEqual(withoutIDs(d), withoutIDs(whole[0])) {
 						t.Errorf("record differs from the one the request alone makes")
 					}
@@ -391,7 +391,7 @@ func TestOTPortPlaintextIsDecodedAsBefore(t *testing.T) {
 			}
 		}
 		// The server's half alone was never decoded.
-		if got := capturePackets(otConfig(nil), connection(t, bidiClientPort, p.port, 1400, []step{{true, p.request}})); len(got) != 0 {
+		if got := otTLSCapture(otTLSConfig(nil), otTLSPackets(t, bidiClientPort, p.port, 1400, []step{{true, p.request}})); len(got) != 0 {
 			t.Errorf("port %d: the server's half alone made %d records, want none", p.port, len(got))
 		}
 	}
@@ -401,7 +401,7 @@ func TestOTPortPlaintextIsDecodedAsBefore(t *testing.T) {
 func TestModbusTransactionNumberLikeATLSRecordIsModbus(t *testing.T) {
 	for _, tx := range []uint16{0x1403, 0x1503, 0x1603, 0x1703, 0x1803} {
 		for _, size := range []int{1400, 4} {
-			got := capturePackets(otConfig(nil), connection(t, bidiClientPort, 502, size, []step{{false, buildModbusFrame(tx, 1, 3, 4)}}))
+			got := otTLSCapture(otTLSConfig(nil), otTLSPackets(t, bidiClientPort, 502, size, []step{{false, buildModbusFrame(tx, 1, 3, 4)}}))
 			if len(got) != 1 || got[0].Protocol != "Modbus" {
 				t.Errorf("transaction %#x in %d-byte segments: got %d records, want one Modbus record", tx, size, len(got))
 			}
@@ -416,13 +416,13 @@ func TestModbusTransactionNumberLikeATLSRecordIsModbus(t *testing.T) {
 
 // TLS and plaintext connections to one port, interleaved packet by packet.
 func TestOTPortMixedConnections(t *testing.T) {
-	for _, p := range otPorts() {
+	for _, p := range otTLSPorts() {
 		t.Run(fmt.Sprint(p.port), func(t *testing.T) {
 			lists := [][]gopacket.Packet{
-				connection(t, 50001, p.port, 200, realTLS(t, tls.VersionTLS12, 2, false)),
-				connection(t, 50002, p.port, 1400, []step{{false, p.request}, {true, p.request}}),
-				connection(t, 50003, p.port, 1400, realTLS(t, tls.VersionTLS13, 2, false)),
-				connection(t, 50004, p.port, 6, []step{{false, p.request}, {true, p.request}}),
+				otTLSPackets(t, 50001, p.port, 200, realTLS(t, tls.VersionTLS12, 2, false)),
+				otTLSPackets(t, 50002, p.port, 1400, []step{{false, p.request}, {true, p.request}}),
+				otTLSPackets(t, 50003, p.port, 1400, realTLS(t, tls.VersionTLS13, 2, false)),
+				otTLSPackets(t, 50004, p.port, 6, []step{{false, p.request}, {true, p.request}}),
 			}
 			var pkts []gopacket.Packet
 			for more := true; more; {
@@ -434,7 +434,7 @@ func TestOTPortMixedConnections(t *testing.T) {
 				}
 			}
 			count := map[string]int{}
-			for _, d := range capturePackets(otConfig(nil), pkts) {
+			for _, d := range otTLSCapture(otTLSConfig(nil), pkts) {
 				count[d.Protocol]++
 			}
 			// One of each: an endpoint is reported once per protocol.
@@ -449,10 +449,10 @@ func TestOTPortMixedConnections(t *testing.T) {
 func TestOTPortTLSSurvivesReorderingAndRetransmission(t *testing.T) {
 	for name, version := range tlsVersions() {
 		steps := realTLS(t, version, 2, false)
-		for _, p := range otPorts() {
+		for _, p := range otTLSPorts() {
 			for _, size := range []int{300, 7, 1} {
 				t.Run(fmt.Sprintf("%s/%d/%d", name, p.port, size), func(t *testing.T) {
-					pkts := connection(t, bidiClientPort, p.port, size, steps)
+					pkts := otTLSPackets(t, bidiClientPort, p.port, size, steps)
 					body := pkts[2 : len(pkts)-2]
 					shuffled := append([]gopacket.Packet{}, pkts[:2]...)
 					for i := 0; i+1 < len(body); i += 2 {
@@ -462,7 +462,7 @@ func TestOTPortTLSSurvivesReorderingAndRetransmission(t *testing.T) {
 						shuffled = append(shuffled, body[len(body)-1])
 					}
 					shuffled = append(shuffled, pkts[len(pkts)-2:]...)
-					assertOneTLSRecord(t, capturePackets(otConfig(nil), shuffled), p.port, version)
+					assertOneTLSRecord(t, otTLSCapture(otTLSConfig(nil), shuffled), p.port, version)
 				})
 			}
 		}
@@ -478,31 +478,31 @@ func syncRecord(frame []byte) []byte { return tlsRecord(0x17, frame) }
 // handshake, and not in a connection joined part way through, on either side
 // of a lost segment.
 func TestOTPortCiphertextIsNeverPlaintext(t *testing.T) {
-	for _, p := range otPorts() {
+	for _, p := range otTLSPorts() {
 		frames := bytes.Repeat(p.request, 4)
 		app := []step{{false, syncRecord(frames)}, {true, syncRecord(frames)}, {false, syncRecord(frames)}, {false, frames}, {false, syncRecord(frames)}}
 		t.Run(fmt.Sprintf("%d/after a handshake", p.port), func(t *testing.T) {
 			steps := append(realTLS(t, tls.VersionTLS13, 1, false), app...)
-			assertOneTLSRecord(t, capturePackets(otConfig(nil), connection(t, bidiClientPort, p.port, 1400, steps)), p.port, tls.VersionTLS13)
+			assertOneTLSRecord(t, otTLSCapture(otTLSConfig(nil), otTLSPackets(t, bidiClientPort, p.port, 1400, steps)), p.port, tls.VersionTLS13)
 		})
 		t.Run(fmt.Sprintf("%d/joined part way through", p.port), func(t *testing.T) {
-			pkts := connection(t, bidiClientPort, p.port, 1400, app)[2:]
-			if got := capturePackets(otConfig(nil), pkts); len(got) != 0 {
+			pkts := otTLSPackets(t, bidiClientPort, p.port, 1400, app)[2:]
+			if got := otTLSCapture(otTLSConfig(nil), pkts); len(got) != 0 {
 				t.Errorf("a connection whose handshake was not captured made %d records (%s), want none", len(got), got[0].Protocol)
 			}
 		})
 		t.Run(fmt.Sprintf("%d/hellos lost", p.port), func(t *testing.T) {
-			pkts := connection(t, bidiClientPort, p.port, 1400, append([]step{{false, clientHelloRecord()}, {true, tls13ServerFlight()}}, app...))
+			pkts := otTLSPackets(t, bidiClientPort, p.port, 1400, append([]step{{false, clientHelloRecord()}, {true, tls13ServerFlight()}}, app...))
 			pkts = append(pkts[:2:2], pkts[4:]...)
-			if got := capturePackets(otConfig(nil), pkts); len(got) != 0 {
+			if got := otTLSCapture(otTLSConfig(nil), pkts); len(got) != 0 {
 				t.Errorf("a connection whose hellos were lost made %d records (%s), want none", len(got), got[0].Protocol)
 			}
 		})
 		t.Run(fmt.Sprintf("%d/only the server shows it is TLS", p.port), func(t *testing.T) {
 			// All that was captured of the client is the middle of a record.
 			for _, steps := range [][]step{{{true, syncRecord(frames)}, {false, frames}}, {{false, frames}, {true, syncRecord(frames)}}} {
-				pkts := connection(t, bidiClientPort, p.port, 1400, steps)[2:]
-				if got := capturePackets(otConfig(nil), pkts); len(got) != 0 {
+				pkts := otTLSPackets(t, bidiClientPort, p.port, 1400, steps)[2:]
+				if got := otTLSCapture(otTLSConfig(nil), pkts); len(got) != 0 {
 					t.Errorf("made %d records (%s), want none", len(got), got[0].Protocol)
 				}
 			}
@@ -512,9 +512,9 @@ func TestOTPortCiphertextIsNeverPlaintext(t *testing.T) {
 
 // Plaintext joined part way through is decoded, as it was.
 func TestOTPortPlaintextJoinedPartWayThrough(t *testing.T) {
-	for _, p := range otPorts() {
-		pkts := connection(t, bidiClientPort, p.port, 1400, []step{{false, p.request}, {true, p.request}, {false, p.request}})[2:]
-		got := capturePackets(otConfig(nil), pkts)
+	for _, p := range otTLSPorts() {
+		pkts := otTLSPackets(t, bidiClientPort, p.port, 1400, []step{{false, p.request}, {true, p.request}, {false, p.request}})[2:]
+		got := otTLSCapture(otTLSConfig(nil), pkts)
 		if len(got) != 1 || got[0].Protocol != p.protocol || got[0].DestIP != bidiServerIP {
 			t.Errorf("port %d: got %d records, want one %s record of the server", p.port, len(got), p.protocol)
 		}
@@ -526,9 +526,9 @@ func TestOTPortPlaintextJoinedPartWayThrough(t *testing.T) {
 func TestOTPortTLSWithoutTheSYN(t *testing.T) {
 	for name, version := range tlsVersions() {
 		t.Run(name, func(t *testing.T) {
-			for _, p := range otPorts() {
-				pkts := connection(t, bidiClientPort, p.port, 1400, realTLS(t, version, 1, false))[2:]
-				pc := NewPacketCapture(otConfig(nil))
+			for _, p := range otTLSPorts() {
+				pkts := otTLSPackets(t, bidiClientPort, p.port, 1400, realTLS(t, version, 1, false))[2:]
+				pc := NewPacketCapture(otTLSConfig(nil))
 				for _, pkt := range pkts[:len(pkts)-2] {
 					pc.analyzePacket(pkt, "eth0")
 				}
@@ -539,7 +539,7 @@ func TestOTPortTLSWithoutTheSYN(t *testing.T) {
 				for tcpLayerOf(t, pkts[i]).SrcPort != layers.TCPPort(p.port) {
 					i++
 				}
-				got := capturePackets(otConfig(nil), pkts[i:])
+				got := otTLSCapture(otTLSConfig(nil), pkts[i:])
 				if len(got) != 1 || got[0].Protocol != "TLS" || got[0].DestIP != bidiServerIP || got[0].Port != p.port || got[0].CipherSuite == "" {
 					t.Errorf("port %d, from the ServerHello on: got %d records, want one of the server's choice", p.port, len(got))
 				}
@@ -551,14 +551,14 @@ func TestOTPortTLSWithoutTheSYN(t *testing.T) {
 // A client that closes before the server's hello has been read does not get a
 // record of its half alone.
 func TestOTPortTLSClientClosesBeforeTheAnswer(t *testing.T) {
-	for _, p := range otPorts() {
+	for _, p := range otTLSPorts() {
 		hello, flight := clientHelloRecord(), tls13ServerFlight()
 		cEnd := 1001 + uint32(len(hello))
-		pkts := connection(t, bidiClientPort, p.port, 1400, []step{{false, hello}})[:3]
+		pkts := otTLSPackets(t, bidiClientPort, p.port, 1400, []step{{false, hello}})[:3]
 		pkts = append(pkts,
 			finSegment(t, bidiClientIP, bidiServerIP, bidiClientPort, p.port, cEnd, 9001),
 			tcpSegment(t, bidiServerIP, bidiClientIP, p.port, bidiClientPort, 9001, cEnd+1, false, flight))
-		got := capturePackets(otConfig(nil), pkts)
+		got := otTLSCapture(otTLSConfig(nil), pkts)
 		if len(got) != 1 || got[0].Version != "TLS 1.3" || !handshakeTypesOf(got[0])["ClientHello"] {
 			t.Errorf("port %d: got %d records, want one with both halves", p.port, len(got))
 		}
@@ -569,8 +569,8 @@ func TestOTPortTLSClientClosesBeforeTheAnswer(t *testing.T) {
 // is the server.
 func TestOTPortTLSBetweenTwoIndustrialPorts(t *testing.T) {
 	for _, clientPort := range []int{20000, 44818} {
-		pkts := connection(t, clientPort, 20000, 1400, realTLS(t, tls.VersionTLS12, 1, false))
-		assertOneTLSRecord(t, capturePackets(otConfig(nil), pkts), 20000, tls.VersionTLS12)
+		pkts := otTLSPackets(t, clientPort, 20000, 1400, realTLS(t, tls.VersionTLS12, 1, false))
+		assertOneTLSRecord(t, otTLSCapture(otTLSConfig(nil), pkts), 20000, tls.VersionTLS12)
 	}
 }
 
@@ -580,8 +580,8 @@ func TestHTTPSClientOnAnIndustrialPortIsOneRecordOfTheServer(t *testing.T) {
 	for _, version := range tlsVersions() {
 		for _, port := range []int{443, 6443} {
 			for _, skip := range []int{0, 2} { // with and without the SYNs
-				pkts := connection(t, 44818, port, 1400, realTLS(t, version, 1, false))[skip:]
-				got := capturePackets(otConfig(func(c *config.CaptureConfig) { c.AnyPortHandshakes = true }), pkts)
+				pkts := otTLSPackets(t, 44818, port, 1400, realTLS(t, version, 1, false))[skip:]
+				got := otTLSCapture(otTLSConfig(func(c *config.CaptureConfig) { c.AnyPortHandshakes = true }), pkts)
 				if len(got) != 1 || got[0].Protocol != "TLS" || got[0].Port != port || got[0].DestIP != bidiServerIP || got[0].CipherSuite == "" {
 					t.Errorf("port %d, without the first %d packets: got %d records, want one complete TLS record of it", port, skip, len(got))
 				}
@@ -593,12 +593,12 @@ func TestHTTPSClientOnAnIndustrialPortIsOneRecordOfTheServer(t *testing.T) {
 // The same address and port pair used again, TLS the first time and plaintext
 // the second, and the reverse.
 func TestOTPortReusedByAConnectionOfTheOtherKind(t *testing.T) {
-	p := otPorts()[4] // DNP3
-	secure := connection(t, bidiClientPort, p.port, 1400, realTLS(t, tls.VersionTLS13, 1, false))
-	plain := connection(t, bidiClientPort, p.port, 1400, []step{{false, p.request}, {true, p.request}})
+	p := otTLSPorts()[4] // DNP3
+	secure := otTLSPackets(t, bidiClientPort, p.port, 1400, realTLS(t, tls.VersionTLS13, 1, false))
+	plain := otTLSPackets(t, bidiClientPort, p.port, 1400, []step{{false, p.request}, {true, p.request}})
 	for _, pkts := range [][]gopacket.Packet{append(secure[:len(secure):len(secure)], plain...), append(plain[:len(plain):len(plain)], secure...)} {
 		count := map[string]int{}
-		for _, d := range capturePackets(otConfig(nil), pkts) {
+		for _, d := range otTLSCapture(otTLSConfig(nil), pkts) {
 			count[d.Protocol]++
 		}
 		if want := map[string]int{"TLS": 1, "DNP3": 1}; !reflect.DeepEqual(count, want) {
@@ -624,10 +624,10 @@ func TestOTPortTLSFromACaptureFile(t *testing.T) {
 					t.Fatal(err)
 				}
 				at := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
-				for i, p := range otPorts() {
+				for i, p := range otTLSPorts() {
 					for _, pkts := range [][]gopacket.Packet{
-						connection(t, 50001+2*i, p.port, 1400, steps),
-						connection(t, 50002+2*i, p.port, 1400, []step{{false, p.request}, {true, p.request}}),
+						otTLSPackets(t, 50001+2*i, p.port, 1400, steps),
+						otTLSPackets(t, 50002+2*i, p.port, 1400, []step{{false, p.request}, {true, p.request}}),
 					} {
 						for _, pkt := range pkts {
 							at = at.Add(time.Second)
@@ -640,7 +640,7 @@ func TestOTPortTLSFromACaptureFile(t *testing.T) {
 				if err := f.Close(); err != nil {
 					t.Fatal(err)
 				}
-				pc := NewFileCapture(otConfig(func(c *config.CaptureConfig) { c.AnyPortHandshakes = anyPort }))
+				pc := NewFileCapture(otTLSConfig(func(c *config.CaptureConfig) { c.AnyPortHandshakes = anyPort }))
 				if err := pc.RunFile(context.Background(), path); err != nil {
 					t.Fatal(err)
 				}
@@ -652,7 +652,7 @@ func TestOTPortTLSFromACaptureFile(t *testing.T) {
 						plainByPort[d.Port] = append(plainByPort[d.Port], d.Protocol)
 					}
 				}
-				for _, p := range otPorts() {
+				for _, p := range otTLSPorts() {
 					assertOneTLSRecord(t, tlsByPort[p.port], p.port, version)
 					if got := plainByPort[p.port]; !reflect.DeepEqual(got, []string{p.protocol}) {
 						t.Errorf("port %d: plaintext records %v, want one %s", p.port, got, p.protocol)
@@ -666,9 +666,9 @@ func TestOTPortTLSFromACaptureFile(t *testing.T) {
 // State is let go: the connection table empties when connections go quiet, and
 // is bounded when they come faster than that.
 func TestOTConnectionTableIsBounded(t *testing.T) {
-	pc := NewPacketCapture(otConfig(nil))
+	pc := NewPacketCapture(otTLSConfig(nil))
 	defer pc.cancel()
-	for _, pkt := range connection(t, bidiClientPort, 20000, 1400, realTLS(t, tls.VersionTLS13, 1, false)) {
+	for _, pkt := range otTLSPackets(t, bidiClientPort, 20000, 1400, realTLS(t, tls.VersionTLS13, 1, false)) {
 		pc.analyzePacket(pkt, "eth0")
 	}
 	if n := len(pc.otTLS.byKey); n != 1 {
