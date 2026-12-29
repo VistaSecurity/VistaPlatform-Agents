@@ -342,7 +342,13 @@ func TestOTRecordsMatchTheirGoldens(t *testing.T) {
 		"opcua-sign-and-encrypt": {4840, opcuaMessages(opcuaRecording(t, "sign-and-encrypt"))},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := otFlow(t, newOTCapture(t), otClientPort, c.port, c.payloads...)
+			pc := newOTCapture(t)
+			var got []*models.CryptoDiscovery
+			if c.port == 4840 {
+				got = opcuaConversation(t, pc, otClientPort, opcuaMessages(opcuaRecording(t, strings.TrimPrefix(name, "opcua-")+".server")), c.payloads)
+			} else {
+				got = otFlow(t, pc, otClientPort, c.port, c.payloads...)
+			}
 			if len(got) == 0 {
 				t.Fatal("no record")
 			}

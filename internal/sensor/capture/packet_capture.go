@@ -109,8 +109,8 @@ type PacketCapture struct {
 	hartipFactory      *HARTIPStreamFactory
 	hartipAssembler    *tcpassembly.Assembler
 	// otTLS tells TLS from plaintext on the industrial ports; otTLSAssembler
-	// reassembles what no plaintext decoder takes there: the servers' half of
-	// each connection, and both halves where the decoder is off. See ot_tls.go.
+	// reassembles the servers' half of each connection, and both halves where
+	// the decoder is off. See ot_tls.go.
 	otTLS          *otConnections
 	otTLSAssembler *tcpassembly.Assembler
 	starttlsPorts  []int         // resolved list (defaults applied) for routing + factory parity
@@ -227,7 +227,8 @@ func newPacketCapture(cfg *config.Config, discoveryBuffer int) *PacketCapture {
 	// Industrial ports: each decoder below is fed through otTLS, which tells
 	// TLS from plaintext per connection. See ot_tls.go.
 	otTLS := newOTConnections(streamFactory)
-	otTLSAssembler := tcpassembly.NewAssembler(tcpassembly.NewStreamPool(otTLS.decoder(nil)))
+	otServerHalves := &serverHalves{}
+	otTLSAssembler := tcpassembly.NewAssembler(tcpassembly.NewStreamPool(otTLS.decoder(otServerHalves)))
 	otTLSAssembler.MaxBufferedPagesPerConnection = 16
 	otTLSAssembler.MaxBufferedPagesTotal = 1000
 	var modbusFactory *ModbusStreamFactory
@@ -261,6 +262,7 @@ func newPacketCapture(cfg *config.Config, discoveryBuffer int) *PacketCapture {
 	var opcuaAssembler *tcpassembly.Assembler
 	if cfg.Capture.EnableOPCUA {
 		opcuaFactory = NewOPCUAStreamFactory(discoveries, cfg.SensorID, connCache)
+		otServerHalves.opcua = opcuaFactory
 		opcuaPool := tcpassembly.NewStreamPool(otTLS.decoder(opcuaFactory))
 		opcuaAssembler = tcpassembly.NewAssembler(opcuaPool)
 		opcuaAssembler.MaxBufferedPagesPerConnection = 8
@@ -1279,7 +1281,8 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 		// orients a flow itself. A reply from an industrial port is read only
 		// to see whether the connection is TLS, and then by the TLS decoder;
 		// the plaintext OT decoders are not given it, as nothing in their
-		// records comes from a reply.
+		// records comes from a reply. OPC UA's is the exception: the server's
+		// certificate is in the reply (serverHalves).
 		switch p := pc.tcpProtocolForPort(getPortNumber(srcPort)); p {
 		case "TLS", "SSH", "STARTTLS", "SMB", "Kerberos":
 			protocol = p

@@ -33,7 +33,7 @@ replacement strength.
 | TLS | negotiated version, cipher suite, key exchange/group, offered versions and ciphers | An IP port, including 443 or 8443, does not prove IEC 62351 applicability. |
 | Certificates | signature algorithm, key algorithm, key size, fingerprint, chain order, validity, validation, SCT and OCSP facts | A missing field is not a passing threshold. Platform policy owns algorithm and size requirements. |
 | DNP3 | `sa_active`, `sa_version`, `mac_algorithm_id`, `mac_algorithm_name`, `plaintext_dnp3`, transport | Secure Authentication proves an authentication mechanism was observed. It does not prove encryption or confidentiality. `sa_active=false` describes the decoded session, not an estate-wide absence. |
-| OPC UA | full and short SecurityPolicy URI, OPN/HEL/ACK phase facts, sender certificate, the `MessageSecurityMode` a session was seen to use | A SecurityPolicy URI does not reveal `MessageSecurityMode`. Both states remain unknown until the session's own messages establish the mode. |
+| OPC UA | full and short SecurityPolicy URI, OPN/HEL/ACK phase facts, the server's certificate (from its own OPN), the `MessageSecurityMode` a session was seen to use | A SecurityPolicy URI does not reveal `MessageSecurityMode`. Both states remain unknown until the session's own messages establish the mode. |
 | MMS/ICCP/S7 | decoded protocol and `iec62351_applicable=true` for MMS/ICCP | S7 and generic TLS do not inherit applicability from a port. |
 
 ## Managed and standalone seams

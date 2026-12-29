@@ -11,16 +11,16 @@
   "raw_metadata": {
     "certificates": [
       {
-        "certificate_pem": "-----BEGIN CERTIFICATE-----\nMIIC/DCCAeSgAwIBAgICA+gwDQYJKoZIhvcNAQELBQAwETEPMA0GA1UEAwwGY2xp\nZW50MB4XDTI2MDEwMTAwMDAwMFoXDTQ2MDEwMTAwMDAwMFowETEPMA0GA1UEAwwG\nY2xpZW50MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5HJ7CZVs31XQ\nmWf0sD7nxSstirY0i6KmhJMaRMX5a+iMux9fFqXYEA+68pHXfPl0BiehGTpVDudp\nfy8CELf5D0zAjHh63I+hd68CMjPQ2NMqSfj9nEHuFoqTIBnVMPK5O5I1j3uB7+7V\n1m00NfoNY1Bu+1xSmX51E/NkI7hTq0WVLSWIVAOMcckVHO0Bak/JHY4iEQTLHsUL\nYLuAFWRtf8PbpQVpPqvLktUxUKb3m8RJxgyXjF26Gpjedb4Wg+Q9fC2g58SCTP0z\nFYQIO1weyFeoHi/R3EzZsAweAAYLSOKUjSiS3vRYYBCv+YsRt+ibUVFVlFVYkRP1\ngYcDciV3PwIDAQABo14wXDAdBgNVHREEFjAUhhJ1cm46ZXhhbXBsZTpjbGllbnQw\nDAYDVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCBPAwHQYDVR0lBBYwFAYIKwYBBQUH\nAwEGCCsGAQUFBwMCMA0GCSqGSIb3DQEBCwUAA4IBAQDZTIpsWrY1kj8Blm2hrz1O\nWHIcG5ylX6fvL9+iC65kzcNA0qBfS2xrkcmzA0TmI9ZEz9gOL04Xh+hZgERydooT\nDGJscfiwjf1VN38dfjalvLCykMJv3vk5iQtgETsYmxRBPpoj/XLujtfa28c2h8lc\nDsjZrtVlYqHFbGXB4GJFnL7JxVvN0jUeDzsqQDFTHh2NBDgZ45JiKKR7SAOPOJb8\n93r+ztc/gLlcTXFUhuZ5m3oIZ7n6bHfjoYYxrwkRbQ7UhPaa29Pesla5eteQdpV4\nUGtm2so0qBHfLiREvk4OhK80XvXEiKXtJGte2k8/mdomT7YfclD53VkTIAkqyCdQ\n-----END CERTIFICATE-----\n",
+        "certificate_pem": "-----BEGIN CERTIFICATE-----\nMIIC/DCCAeSgAwIBAgICA+gwDQYJKoZIhvcNAQELBQAwETEPMA0GA1UEAwwGc2Vy\ndmVyMB4XDTI2MDEwMTAwMDAwMFoXDTQ2MDEwMTAwMDAwMFowETEPMA0GA1UEAwwG\nc2VydmVyMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvQH66NiZ/e5E\ne94AB8ndV/AH1mEZP97PQVYgC7QrApyCOdeCdjsKOb5CwCAKdosS8/X4dkaV+2YS\nvU91bjXSo15b9YUG/b3IGiibQ85yUu0WuHvCAy3ojsjgOh7c4hotdKBxHGt4A1Ew\nc5n8KIA1RFOplExpwzov2OkXL3K4kt9tWgEyuH5x+H5gFRc88V2vVNCOIvSCjFFs\noYLul4ynbcGKPrE91FhIkXwvBuuFekuVND+/fQTk4vxPXSX2IUryNjLUE2zTS54z\nFkWDBEcnC46ZYDc/nmpEpONeLB+gTO1l3pj8NcLSL1YW7qRyVC4jwvquKk9KcuaN\nwejy0se2mwIDAQABo14wXDAdBgNVHREEFjAUhhJ1cm46ZXhhbXBsZTpzZXJ2ZXIw\nDAYDVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCBPAwHQYDVR0lBBYwFAYIKwYBBQUH\nAwEGCCsGAQUFBwMCMA0GCSqGSIb3DQEBCwUAA4IBAQBaUG1ZBX1Xx3CA6T48RPIV\nZkRGwiArU2TRJjwoSlxNzCqMGQlIiorVki3a/fn8qOBnWI2RMvI3GKILT5iYNHVP\nOJrL12+p56kEZs5nMoQxYLulVz7TRE+AceSlHBMMY24d15n8iJy0SGE4yAYsOvEY\nYaLugFkoCRnIeFQ04qoT1qzI4miEKL9A+1LxpuxYUYbRj7yPKr3a9RhR9mj1Rcs3\nDL5H8TBv1xKdrR0S+MZDXbAJ7JVEPM29fTTQaP0ZqxQkZeqSKzQwBGawkVNN8mP/\nDWVVH3ikd0aDCZxBnbOKMEigvhJeUg1LHEuVKvL2g9VPtulY+Mhvc5JBp9+9YhOS\n-----END CERTIFICATE-----\n",
         "chain_order": 0,
         "extended_key_usage": [
           "ServerAuth",
           "ClientAuth"
         ],
-        "fingerprint_sha1": "d78fcd09acbeb8522dd5ffe98df9228e21d8af01",
-        "fingerprint_sha256": "200b5a28bd414958cb234b49377844070795992327367cee4f01623d214fddd2",
+        "fingerprint_sha1": "71531e95a07d35ff94874fc510b77b09bd408370",
+        "fingerprint_sha256": "cc8c0265602ec4d0a157ede3bdac91f8b2bdd91804eea8bb11c76779f779f07e",
         "is_ca": false,
-        "issuer_dn": "CN=client",
+        "issuer_dn": "CN=server",
         "key_algorithm": "RSA",
         "key_size": 2048,
         "key_usage": [
@@ -34,7 +34,7 @@
         "serial_number": "1000",
         "signature_alg": "SHA256-RSA",
         "subject_alternative_names": [],
-        "subject_dn": "CN=client"
+        "subject_dn": "CN=server"
       }
     ],
     "interface": "eth0",

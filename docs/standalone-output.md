@@ -150,7 +150,8 @@ renewed (clients usually renew about hourly), and it is left out, with both stat
 `unknown`, when the client only asked for the server's endpoints, sent too
 little to tell, or used `Sign` or `SignAndEncrypt` with a policy other than
 `Basic128Rsa15`, `Basic256`, `Basic256Sha256`, `Aes128_Sha256_RsaOaep` and
-`Aes256_Sha256_RsaPss`.
+`Aes256_Sha256_RsaPss`. `certificates` is the server's, from its own answer, so it
+needs a capture that holds both directions; the client's is not recorded.
 
 SMB: `smb_dialect`, `signing_enabled`, `signing_required`,
 `encryption_supported` and, for SMB 3.1.1, `encryption_ciphers`, all read from

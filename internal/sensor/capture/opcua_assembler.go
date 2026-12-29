@@ -27,9 +27,12 @@ import (
 //   OpenSecureChannel (OPN) — carries the SecurityPolicy URI
 //   Message (MSG)   — the requests made over the channel
 //
-// We extract the SecurityPolicy URI (e.g. "...#Basic256Sha256") and the
-// sender certificate from the OPN body, and the MessageSecurityMode from the
-// OPN and the MSGs after it (opcua_mode.go). One record is written per channel,
+// From the client's half we extract the SecurityPolicy URI (e.g.
+// "...#Basic256Sha256") in the OPN, and the MessageSecurityMode from the OPN and
+// the MSGs after it (opcua_mode.go). From the server's half we take one thing:
+// the certificate in its OPN. Each side's OPN carries its own sender's
+// certificate, and the record is about the server, so the client's is not
+// recorded: it would name the client's key as the server's. One record is written per channel,
 // once the mode is established, or without a mode when the connection ends or
 // has carried many messages without establishing it.
 //
@@ -67,7 +70,7 @@ type opcuaSessionState struct {
 	channel      opcuaChannel
 	settled      bool                     // the latest channel's mode was established
 	recorded     bool                     // something was recorded for a policy on this connection
-	senderCerts  []models.CertificateInfo // extracted from OPN SenderCertificate ByteString
+	serverCerts  []models.CertificateInfo // from the server's OPN, leaf first
 
 	lastSeen time.Time
 }
@@ -238,6 +241,12 @@ func isOPCUAType(t string) bool {
 // after it settle the MessageSecurityMode. msg is the whole message, or for a
 // MSG its first bytes.
 func (s *OPCUAStream) handleMessage(typ string, msg []byte, size int) {
+	if s.state.direction == otsecurity.DirectionServerToClient {
+		if typ == "OPN" {
+			s.handOverServerCertificate(msg)
+		}
+		return
+	}
 	switch typ {
 	case "HEL":
 		s.state.helSeen = true
@@ -254,12 +263,7 @@ func (s *OPCUAStream) handleMessage(typ string, msg []byte, size int) {
 		//     SenderCert(byteString) ReceiverCertThumbprint(byteString) ...
 		// String / ByteString encoding: 4-byte LE length (-1 = null),
 		// then UTF-8 / DER bytes.
-		uri, certDER := opcuaParseOPNBody(msg)
-		if len(certDER) > 0 {
-			if cert, err := x509.ParseCertificate(certDER); err == nil {
-				s.state.senderCerts = discovery.ExtractCertificatesFromX509([]*x509.Certificate{cert})
-			}
-		}
+		uri, _ := opcuaParseOPNBody(msg)
 		// A long-lived connection renews its channel with another OPN, about
 		// hourly. Its mode is then established again, and reported again when
 		// the dedup window has passed.
@@ -278,6 +282,27 @@ func (s *OPCUAStream) handleMessage(typ string, msg []byte, size int) {
 		} else if s.state.channel.messages == opcuaUnsettledAfter {
 			s.recordUnsettled()
 		}
+	}
+}
+
+// handOverServerCertificate gives the certificate in the server's OPN to the
+// client's half of the connection, which writes the record. The server answers
+// before the client sends its first request, so it is there in time. Nothing is
+// recorded from a capture that holds the server's half alone.
+func (s *OPCUAStream) handOverServerCertificate(msg []byte) {
+	_, der := opcuaParseOPNBody(msg)
+	if len(der) == 0 {
+		return
+	}
+	// A sender may append its issuers to its own certificate.
+	certs, err := x509.ParseCertificates(der)
+	if err != nil || len(certs) == 0 {
+		return
+	}
+	s.factory.mu.Lock()
+	defer s.factory.mu.Unlock()
+	if client := s.factory.sessions[s.key.reverse()]; client != nil {
+		client.serverCerts = discovery.ExtractCertificatesFromX509(certs)
 	}
 }
 
@@ -377,9 +402,9 @@ func (s *OPCUAStream) emit(phase string, mode uint32) {
 	if s.state.iface != "" {
 		metadata["interface"] = s.state.iface
 	}
-	if len(s.state.senderCerts) > 0 {
-		certsSlice := make([]interface{}, len(s.state.senderCerts))
-		for i, cert := range s.state.senderCerts {
+	if len(s.state.serverCerts) > 0 {
+		certsSlice := make([]interface{}, len(s.state.serverCerts))
+		for i, cert := range s.state.serverCerts {
 			certsSlice[i] = map[string]interface{}{
 				"serial_number":             cert.SerialNumber,
 				"subject_dn":                cert.SubjectDN,
@@ -442,6 +467,12 @@ func (s *OPCUAStream) shouldReport(key, policyURI string, mode uint32) bool {
 		key += "-undecoded" // the policy None is named the same with and without its mode
 	}
 	report, _ := c.ShouldReport(ip, port, key)
+	if policyURI != "" && len(s.state.serverCerts) > 0 {
+		// A certificate not reported yet is news whatever else is known: the
+		// server's half of an earlier connection may not have been captured,
+		// or the server has a new certificate.
+		report, _ = c.ShouldReport(ip, port, key+"-"+s.state.serverCerts[0].FingerprintSHA256)
+	}
 	return report
 }
 
