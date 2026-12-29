@@ -40,11 +40,11 @@ installer moves it to the `vista-sensor` names and keeps its enrolment; see
 
 ## Runtime dependencies
 
-- **Linux:** libpcap from the distribution, for example `libpcap0.8` on
-  Debian and Ubuntu or `libpcap` on RHEL and Fedora
-  ([LINUX_SETUP.md](LINUX_SETUP.md) lists the packages).
+- **Linux:** glibc 2.34 or later, and libpcap from the distribution, for example
+  `libpcap0.8` on Debian and Ubuntu or `libpcap` on RHEL and Fedora
+  ([LINUX_SETUP.md](LINUX_SETUP.md) lists the systems and packages).
   `bash install-sensor.sh --check-dependencies` checks, without root and
-  without changing anything, that the binary loads on the host.
+  without changing anything, that the binary starts on the host and finds libpcap.
 - **macOS:** nothing; macOS includes libpcap.
 - **Windows:** [Npcap](https://npcap.com/#download), installed with
   "API-compatible Mode" checked.

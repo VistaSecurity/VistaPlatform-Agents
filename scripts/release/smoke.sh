@@ -12,11 +12,12 @@
 #   1. unpack the package; it must hold, byte for byte, the binary published
 #      beside it, and the OS's installer identical to the published one;
 #   2. run the binary's -version: it must report this release's version and
-#      this machine's OS/architecture (on Linux and macOS the sensor loads
-#      libpcap to get there);
+#      this machine's OS/architecture (on macOS the sensor loads libpcap to
+#      get there; on Linux it reports whether it could);
 #   3. run the installer's dependency check from the unpacked directory, which
-#      runs the binary again through the installer's own check and changes
-#      nothing on the host.
+#      runs the binary again through the installer's own check (on Linux it
+#      fails when the sensor did not load libpcap) and changes nothing on the
+#      host.
 # No capture, no registration, no network, no service installed. OUT.json
 # lists the files executed.
 #
