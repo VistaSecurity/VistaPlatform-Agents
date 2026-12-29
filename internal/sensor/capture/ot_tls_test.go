@@ -548,6 +548,23 @@ func TestOTPortTLSWithoutTheSYN(t *testing.T) {
 	}
 }
 
+// A client that closes before the server's hello has been read does not get a
+// record of its half alone.
+func TestOTPortTLSClientClosesBeforeTheAnswer(t *testing.T) {
+	for _, p := range otPorts() {
+		hello, flight := clientHelloRecord(), tls13ServerFlight()
+		cEnd := 1001 + uint32(len(hello))
+		pkts := connection(t, bidiClientPort, p.port, 1400, []step{{false, hello}})[:3]
+		pkts = append(pkts,
+			finSegment(t, bidiClientIP, bidiServerIP, bidiClientPort, p.port, cEnd, 9001),
+			tcpSegment(t, bidiServerIP, bidiClientIP, p.port, bidiClientPort, 9001, cEnd+1, false, flight))
+		got := capturePackets(otConfig(nil), pkts)
+		if len(got) != 1 || got[0].Version != "TLS 1.3" || !handshakeTypesOf(got[0])["ClientHello"] {
+			t.Errorf("port %d: got %d records, want one with both halves", p.port, len(got))
+		}
+	}
+}
+
 // Both ends on the industrial port, as DNP3 peers may be: the hello says which
 // is the server.
 func TestOTPortTLSBetweenTwoIndustrialPorts(t *testing.T) {

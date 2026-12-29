@@ -1259,15 +1259,9 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 		// paths have their own tables).
 		protocol = pc.tcpProtocolForPort(port)
 	}
-	// On an industrial port whose decoder is off there is nothing for the port
-	// table to name. With any-port recognition on, the port is then like any
-	// that no table lists: the capture filter admits only the handshake there.
-	if packet.Layer(layers.LayerTypeTCP) != nil && pc.otPortUnlisted(protocol) {
-		protocol = ""
-	}
 	// otTLSOnly is set for a segment on an industrial port that can only be of
 	// interest as TLS: a reply, or either direction where the decoder is off.
-	otTLSOnly := isOTTCPProtocol(protocol) && !pc.otDecoderOn(protocol)
+	otTLSOnly := isOTTCPProtocol(protocol) && pc.otDecoderAssembler(protocol) == nil
 	if protocol == "" && packet.Layer(layers.LayerTypeTCP) != nil {
 		// A server -> client TLS segment: its destination is the client's
 		// ephemeral port, so only its SOURCE port names the service. Those
@@ -1290,7 +1284,7 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 		case "TLS", "SSH", "STARTTLS", "SMB", "Kerberos":
 			protocol = p
 		default:
-			if isOTTCPProtocol(p) && !pc.otPortUnlisted(p) {
+			if isOTTCPProtocol(p) {
 				protocol, otTLSOnly = p, true
 			}
 		}
@@ -1310,8 +1304,7 @@ func (pc *PacketCapture) analyzePacket(packet gopacket.Packet, iface string) {
 			// "No table names" means neither end: a reply from a port some
 			// other decoder owns (STARTTLS, SMB, ...) is that decoder's
 			// business and stays out of here.
-			srcProto := pc.tcpProtocolForPort(getPortNumber(srcPort))
-			unclaimed := protocol == "" && (srcProto == "" || pc.otPortUnlisted(srcProto))
+			unclaimed := protocol == "" && pc.tcpProtocolForPort(getPortNumber(srcPort)) == ""
 			if unclaimed || (protocol == protoTLS && (isSSHBanner(tcp.Payload) || isSSHKexInit(tcp.Payload))) {
 				v := pc.anyPort.classify(networkLayer.NetworkFlow(), tcp, packet.Metadata().Timestamp)
 				if v.protocol != "" {
@@ -2041,12 +2034,6 @@ func (pc *PacketCapture) tcpProtocolForPort(port int) string {
 	return pc.extraTLSPorts.protocol(port, pc.starttlsPorts)
 }
 
-// otDecoderOn reports whether the plaintext decoder of an industrial protocol
-// is running.
-func (pc *PacketCapture) otDecoderOn(protocol string) bool {
-	return pc.otDecoderAssembler(protocol) != nil
-}
-
 // otDecoderAssembler is the assembler that feeds an industrial protocol's
 // plaintext decoder, or nil when it is off.
 func (pc *PacketCapture) otDecoderAssembler(protocol string) *tcpassembly.Assembler {
@@ -2068,8 +2055,9 @@ func (pc *PacketCapture) otDecoderAssembler(protocol string) *tcpassembly.Assemb
 }
 
 // primeOT opens both directions of a connection on an industrial port whose
-// hello was captured and whose SYN was not, as the any-port path does for a
-// connection it recognises (see primeAssembler): the hello is then read at
+// hello was captured and whose SYN was not (the capture began in between, or
+// the port's decoder is off and the filter admits only the hello), as the
+// any-port path does for a connection it recognises (see primeAssembler): the hello is then read at
 // once, and its answer joins it. A direction already being read is left alone.
 // Must be called with assemblerMu held.
 func (pc *PacketCapture) primeOT(protocol string, tlsOnly bool, netFlow gopacket.Flow, tcp *layers.TCP, at time.Time) {
@@ -2098,13 +2086,6 @@ func (pc *PacketCapture) primeOT(protocol string, tlsOnly bool, netFlow gopacket
 		a = pc.otTLSAssembler
 	}
 	primeAssemblerReverse(a, netFlow, tcp, at)
-}
-
-// otPortUnlisted reports whether protocol names an industrial port that is
-// treated as one no table lists: its decoder is off, and handshakes are
-// recognised on any port.
-func (pc *PacketCapture) otPortUnlisted(protocol string) bool {
-	return pc.anyPort != nil && isOTTCPProtocol(protocol) && !pc.otDecoderOn(protocol)
 }
 
 func getPortNumber(portStr string) int {
