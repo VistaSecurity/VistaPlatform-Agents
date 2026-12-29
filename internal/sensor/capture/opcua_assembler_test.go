@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gopacket/gopacket"
+	"github.com/gopacket/gopacket/layers"
 	"github.com/gopacket/gopacket/tcpassembly"
 	"github.com/vistasecurity/vistaplatform-agents/internal/sensor/cache"
 	"github.com/vistasecurity/vistaplatform-agents/internal/sensor/models"
@@ -358,15 +360,24 @@ func TestOPCUAParseOPNBody_TruncatedCertReturnsNil(t *testing.T) {
 	}
 }
 
-func TestOPCUAAssembler_OPNWithSenderCertExposesCertificatesMetadata(t *testing.T) {
+// preOPCUAConnection is both halves of one connection.
+func preOPCUAConnection(f *OPCUAStreamFactory) (client, server tcpassembly.Stream) {
+	net := gopacket.NewFlow(layers.EndpointIPv4, []byte{192, 0, 2, 10}, []byte{192, 0, 2, 20})
+	tcp := gopacket.NewFlow(layers.EndpointTCPPort, []byte{0xc0, 0}, []byte{0x12, 0xe8})
+	return f.New(net, tcp), f.New(net.Reverse(), tcp.Reverse())
+}
+
+func TestOPCUAAssembler_ServerOPNCertificateIsExposed(t *testing.T) {
 	t.Parallel()
 	factory, ch := newTestOPCUAFactory(t)
-	stream, _ := preOPCUAStream(factory)
+	client, server := preOPCUAConnection(factory)
 
 	uri := "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256"
 	certDER := newTestSelfSignedDER(t)
-	feedOPCUA(stream, buildOPCUAOPNWithCert(uri, certDER))
-	stream.ReassemblyComplete()
+	feedOPCUA(client, buildOPCUAOPN(uri))
+	feedOPCUA(server, buildOPCUAOPNWithCert(uri, certDER))
+	server.ReassemblyComplete()
+	client.ReassemblyComplete()
 
 	select {
 	case d := <-ch:
@@ -392,7 +403,7 @@ func TestOPCUAAssembler_OPNWithSenderCertExposesCertificatesMetadata(t *testing.
 			t.Errorf("key_algorithm = %v, want ECDSA", first["key_algorithm"])
 		}
 	case <-time.After(time.Second):
-		t.Fatal("expected OPN-with-cert discovery")
+		t.Fatal("expected a discovery")
 	}
 }
 

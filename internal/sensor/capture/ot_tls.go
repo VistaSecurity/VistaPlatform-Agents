@@ -24,8 +24,9 @@ import (
 // connection reaches a plaintext decoder. Without that, ciphertext holding a
 // chance 05 64 would be reported as plaintext DNP3.
 //
-// Server -> client bytes are read only to recognise TLS. They are never given
-// to a plaintext decoder: those orient a flow by its destination port.
+// Server -> client bytes are read to recognise TLS. They are given to no
+// plaintext decoder but OPC UA's, which takes the server's certificate from them
+// (serverHalves): the others orient a flow by its destination port.
 
 // isOTTCPProtocol reports whether a port-table name is one of the industrial
 // protocols that may be plaintext or inside TLS on its port.
@@ -119,9 +120,9 @@ func newOTConnections(tls *TLSStreamFactory) *otConnections {
 	return &otConnections{byKey: make(map[tlsFlowKey]*otConnection), tls: tls}
 }
 
-// decoder wraps a port's plaintext stream factory. inner is nil for the
-// streams that have no plaintext decoder: the server's half of a connection,
-// and a port whose decoder is turned off.
+// decoder wraps a port's plaintext stream factory. It may give
+// no stream (nil) for one that has no plaintext decoder: the server's half of a
+// connection, except OPC UA's, and a port whose decoder is turned off.
 func (t *otConnections) decoder(inner tcpassembly.StreamFactory) tcpassembly.StreamFactory {
 	return &otStreamFactory{table: t, inner: inner}
 }
@@ -192,6 +193,17 @@ func (t *otConnections) evictOldest(n int) {
 		}
 		delete(t.byKey, oldest.key)
 	}
+}
+
+// serverHalves is the plaintext side of the server -> client streams: a decoder
+// for the protocols that read that half, nil for the rest.
+type serverHalves struct{ opcua *OPCUAStreamFactory }
+
+func (f *serverHalves) New(netFlow, transportFlow gopacket.Flow) tcpassembly.Stream {
+	if f.opcua != nil && portFromEndpoint(transportFlow.Src()) == 4840 && portFromEndpoint(transportFlow.Dst()) != 4840 {
+		return f.opcua.New(netFlow, transportFlow)
+	}
+	return nil
 }
 
 type otStreamFactory struct {
