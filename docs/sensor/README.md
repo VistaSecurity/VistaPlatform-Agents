@@ -1,5 +1,10 @@
 # Vista Platform sensor
 
+> **Just trying it out, without a Vista Platform?** This page is for sensors
+> that report to a platform. Start with
+> [your first scan](../getting-started.md) instead: about five minutes, no
+> account, nothing installed.
+
 The passive network sensor of Vista Platform: it captures traffic on the
 interfaces you choose, reports the cryptography it observes to your Vista
 Platform, and runs the active scans the platform hands it.

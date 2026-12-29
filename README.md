@@ -26,21 +26,23 @@ they do not score or judge.
 
 ## Quick start
 
-Standalone mode is in
-[`v6.1.0`](https://github.com/VistaSecurity/VistaPlatform-Agents/releases/tag/v6.1.0)
-and later (not in v6.0.0 or earlier).
-Download the archive for your system ("[Which file do I need](#which-file-do-i-need)"),
-verify it ([`docs/verify-release.md`](docs/verify-release.md)), unpack it, then:
+**New here? [Your first scan, in about five minutes](docs/getting-started.md)**
+has commands to copy and paste for Windows, macOS and Linux: download the
+sensor, scan your own router and read the result.
+
+If you know your way around a terminal: download the archive for your system ("[Which file do I need](#which-file-do-i-need)"),
+verify it ([`docs/verify-release.md`](docs/verify-release.md)), unpack it, and run it from
+the unpacked directory (on Windows, `.\crypto-sensor.exe`):
 
 ```bash
 # Passive: decode a capture file; sends nothing
-crypto-sensor capture --pcap traffic.pcap --out traffic.jsonl
+./crypto-sensor capture --pcap traffic.pcap --out traffic.jsonl
 
 # Active: scan only the addresses you name (public ones need --allow-public)
-crypto-sensor scan --target 10.20.0.0/24 --depth quick --format csv --out scan.csv
+./crypto-sensor scan --target 10.20.0.0/24 --depth quick --format csv --out scan.csv
 
 # Ask the device: read-only login, posture only, never keys or passwords
-device-agent collect --type fortigate --target 192.0.2.10 --credentials creds.yaml --out fw.jsonl
+./device-agent collect --type fortigate --target 192.0.2.10 --credentials creds.yaml --out fw.jsonl
 ```
 
 `crypto-sensor capture --interface eth0 --duration 15m` watches an interface
@@ -48,6 +50,8 @@ instead of a file, and `device-agent host-inventory` inventories the machine
 it runs on. `collect` reads Fortinet, Cisco (IOS, ASA), Palo Alto, F5 BIG-IP,
 UniFi, PostgreSQL, MySQL, SNMP and generic HTTPS devices.
 
+- Your first scan, step by step:
+  [`docs/getting-started.md`](docs/getting-started.md)
 - How to run them, macOS and Windows notes, troubleshooting:
   [`docs/standalone.md`](docs/standalone.md)
 - Every field of the output, with `jq` recipes:

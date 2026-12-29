@@ -1,5 +1,8 @@
 # Documentation
 
+**New here? Start with [your first scan](getting-started.md):** about five
+minutes, commands to copy and paste, no account and no platform.
+
 ## Running the agents on their own (standalone mode)
 
 No platform, no account, nothing uploaded: name what to look at and the agent
