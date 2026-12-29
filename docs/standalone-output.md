@@ -128,17 +128,29 @@ protection of the messages it read. It is evidence, not a verdict:
 | Key | Values |
 |---|---|
 | `schema` | `vista.ot-security-observation/v1` |
-| `ot_confidentiality_state` | `clear`: the protocol's own message was decoded in the clear. `unknown`: it was not, or the message does not settle it. |
-| `ot_confidentiality_evidence` | `clear_frame` with `clear`; `protected_capability` on a TLS record; otherwise absent. |
+| `ot_confidentiality_state` | `clear`: the protocol's own message was decoded in the clear. `protected`: an OPC UA session was seen to encrypt its messages. `unknown`: neither, or the message does not settle it. |
+| `ot_confidentiality_evidence` | `clear_frame` with `clear`; `protocol_mode` when an OPC UA security mode establishes the state; `protected_capability` on a TLS record; otherwise absent. |
 | `ot_confidentiality_capability` | On a TLS record, what the selected suite can do: `non_null`, `none` or `unknown`. |
-| `ot_message_authentication_state` | `present` when DNP3 Secure Authentication was seen (evidence `dnp3_sa`), otherwise `unknown`. |
+| `ot_message_authentication_state` | `present` when DNP3 Secure Authentication (evidence `dnp3_sa`) or an OPC UA session that signs its messages (`opcua_sign`) was seen; `absent` when an OPC UA session used no security (`opcua_none`); otherwise `unknown`. |
 | `observation_scope` | `frame`, `message_security_mode` (OPC UA) or `selected_suite_capability` (TLS). |
 | `parser_status`, `direction`, `observed_at` | How the parse ended, which way the message travelled, and when. |
 
 `clear` is reported for DNP3, Modbus, S7Comm, MMS, ICCP, EtherNet/IP and
-HART-IP messages. S7-Plus and OPC UA are always `unknown`. An endpoint may have
+HART-IP messages. S7-Plus is always `unknown`. An endpoint may have
 two records: an `unknown` one from the start of a connection (for MMS, the
 transport connection before any message) and then a `clear` one.
+
+OPC UA: `security_policy` is the policy URI and `opcua_security_mode` the
+message security mode the session was seen to use, `None`, `Sign` or
+`SignAndEncrypt`. `None` and `Sign` are `clear`; `Sign` and `SignAndEncrypt` are
+authenticated. The mode is part of `version` (`Basic256Sha256 (Sign)`), because
+a server can offer one policy in both modes. It is read from the client's
+messages, so it needs a capture that includes the channel being opened or
+renewed (clients usually renew about hourly), and it is left out, with both states
+`unknown`, when the client only asked for the server's endpoints, sent too
+little to tell, or used `Sign` or `SignAndEncrypt` with a policy other than
+`Basic128Rsa15`, `Basic256`, `Basic256Sha256`, `Aes128_Sha256_RsaOaep` and
+`Aes256_Sha256_RsaPss`.
 
 SMB: `smb_dialect`, `signing_enabled`, `signing_required`,
 `encryption_supported` and, for SMB 3.1.1, `encryption_ciphers`, all read from

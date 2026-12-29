@@ -194,6 +194,7 @@ func TestOPCUAAssembler_OPNExtractsSecurityPolicy(t *testing.T) {
 	// Drain the basic finding from HEL/ACK.
 	<-ch
 	feedOPCUA(stream, buildOPCUAOPN("http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256"))
+	stream.ReassemblyComplete()
 
 	select {
 	case d := <-ch:
@@ -224,6 +225,7 @@ func TestOPCUAAssembler_OPNNonePolicyIsFactOnly(t *testing.T) {
 	stream, _ := preOPCUAStream(factory)
 
 	feedOPCUA(stream, buildOPCUAOPN("http://opcfoundation.org/UA/SecurityPolicy#None"))
+	stream.ReassemblyComplete()
 
 	select {
 	case d := <-ch:
@@ -247,6 +249,7 @@ func TestOPCUAAssembler_OPNBasic128Rsa15PolicyIsFactOnly(t *testing.T) {
 	stream, _ := preOPCUAStream(factory)
 
 	feedOPCUA(stream, buildOPCUAOPN("http://opcfoundation.org/UA/SecurityPolicy#Basic128Rsa15"))
+	stream.ReassemblyComplete()
 
 	select {
 	case d := <-ch:
@@ -363,6 +366,7 @@ func TestOPCUAAssembler_OPNWithSenderCertExposesCertificatesMetadata(t *testing.
 	uri := "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256"
 	certDER := newTestSelfSignedDER(t)
 	feedOPCUA(stream, buildOPCUAOPNWithCert(uri, certDER))
+	stream.ReassemblyComplete()
 
 	select {
 	case d := <-ch:
@@ -398,6 +402,7 @@ func TestOPCUAAssembler_OPNWithoutCertOmitsCertificatesMetadata(t *testing.T) {
 	stream, _ := preOPCUAStream(factory)
 
 	feedOPCUA(stream, buildOPCUAOPN("http://opcfoundation.org/UA/SecurityPolicy#None"))
+	stream.ReassemblyComplete()
 
 	select {
 	case d := <-ch:

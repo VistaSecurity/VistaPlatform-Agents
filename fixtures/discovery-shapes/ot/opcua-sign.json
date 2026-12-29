@@ -1,0 +1,67 @@
+{
+  "cipher_suite": "",
+  "confidence": 0.9,
+  "created_at": "2026-01-02T03:04:05Z",
+  "dest_ip": "192.0.2.20",
+  "discovery_method": "passive",
+  "id": "00000000-0000-4000-8000-000000000001",
+  "key_size": 0,
+  "port": 4840,
+  "protocol": "OPC_UA",
+  "raw_metadata": {
+    "certificates": [
+      {
+        "certificate_pem": "-----BEGIN CERTIFICATE-----\nMIIC/DCCAeSgAwIBAgICA+gwDQYJKoZIhvcNAQELBQAwETEPMA0GA1UEAwwGY2xp\nZW50MB4XDTI2MDEwMTAwMDAwMFoXDTQ2MDEwMTAwMDAwMFowETEPMA0GA1UEAwwG\nY2xpZW50MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5HJ7CZVs31XQ\nmWf0sD7nxSstirY0i6KmhJMaRMX5a+iMux9fFqXYEA+68pHXfPl0BiehGTpVDudp\nfy8CELf5D0zAjHh63I+hd68CMjPQ2NMqSfj9nEHuFoqTIBnVMPK5O5I1j3uB7+7V\n1m00NfoNY1Bu+1xSmX51E/NkI7hTq0WVLSWIVAOMcckVHO0Bak/JHY4iEQTLHsUL\nYLuAFWRtf8PbpQVpPqvLktUxUKb3m8RJxgyXjF26Gpjedb4Wg+Q9fC2g58SCTP0z\nFYQIO1weyFeoHi/R3EzZsAweAAYLSOKUjSiS3vRYYBCv+YsRt+ibUVFVlFVYkRP1\ngYcDciV3PwIDAQABo14wXDAdBgNVHREEFjAUhhJ1cm46ZXhhbXBsZTpjbGllbnQw\nDAYDVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCBPAwHQYDVR0lBBYwFAYIKwYBBQUH\nAwEGCCsGAQUFBwMCMA0GCSqGSIb3DQEBCwUAA4IBAQDZTIpsWrY1kj8Blm2hrz1O\nWHIcG5ylX6fvL9+iC65kzcNA0qBfS2xrkcmzA0TmI9ZEz9gOL04Xh+hZgERydooT\nDGJscfiwjf1VN38dfjalvLCykMJv3vk5iQtgETsYmxRBPpoj/XLujtfa28c2h8lc\nDsjZrtVlYqHFbGXB4GJFnL7JxVvN0jUeDzsqQDFTHh2NBDgZ45JiKKR7SAOPOJb8\n93r+ztc/gLlcTXFUhuZ5m3oIZ7n6bHfjoYYxrwkRbQ7UhPaa29Pesla5eteQdpV4\nUGtm2so0qBHfLiREvk4OhK80XvXEiKXtJGte2k8/mdomT7YfclD53VkTIAkqyCdQ\n-----END CERTIFICATE-----\n",
+        "chain_order": 0,
+        "extended_key_usage": [
+          "ServerAuth",
+          "ClientAuth"
+        ],
+        "fingerprint_sha1": "d78fcd09acbeb8522dd5ffe98df9228e21d8af01",
+        "fingerprint_sha256": "200b5a28bd414958cb234b49377844070795992327367cee4f01623d214fddd2",
+        "is_ca": false,
+        "issuer_dn": "CN=client",
+        "key_algorithm": "RSA",
+        "key_size": 2048,
+        "key_usage": [
+          "DigitalSignature",
+          "ContentCommitment",
+          "KeyEncipherment",
+          "DataEncipherment"
+        ],
+        "not_after": "2046-01-01T00:00:00Z",
+        "not_before": "2026-01-01T00:00:00Z",
+        "serial_number": "1000",
+        "signature_alg": "SHA256-RSA",
+        "subject_alternative_names": [],
+        "subject_dn": "CN=client"
+      }
+    ],
+    "interface": "eth0",
+    "opcua_ack_seen": false,
+    "opcua_hel_seen": true,
+    "opcua_phase": "session",
+    "opcua_security_mode": "Sign",
+    "ot_security": {
+      "direction": "client_to_server",
+      "observation_scope": "message_security_mode",
+      "observed_at": "2026-01-02T03:04:05Z",
+      "ot_confidentiality_capability": "unknown",
+      "ot_confidentiality_evidence": "protocol_mode",
+      "ot_confidentiality_state": "clear",
+      "ot_message_authentication_evidence": "opcua_sign",
+      "ot_message_authentication_state": "present",
+      "parser_status": "complete",
+      "schema": "vista.ot-security-observation/v1"
+    },
+    "reassembled": true,
+    "security_policy": "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
+    "security_policy_short": "Basic256Sha256",
+    "session_id": "00000000-0000-4000-8000-000000000002"
+  },
+  "sensor_id": "3f2b8c1e-9a7d-4e65-b0c4-2d1e8f7a6b59",
+  "session_id": "00000000-0000-4000-8000-000000000002",
+  "source_ip": "192.0.2.10",
+  "timestamp": "2026-01-02T03:04:05Z",
+  "version": "Basic256Sha256 (Sign)"
+}

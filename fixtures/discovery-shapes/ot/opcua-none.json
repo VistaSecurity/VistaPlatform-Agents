@@ -1,0 +1,39 @@
+{
+  "cipher_suite": "",
+  "confidence": 0.9,
+  "created_at": "2026-01-02T03:04:05Z",
+  "dest_ip": "192.0.2.20",
+  "discovery_method": "passive",
+  "id": "00000000-0000-4000-8000-000000000001",
+  "key_size": 0,
+  "port": 4840,
+  "protocol": "OPC_UA",
+  "raw_metadata": {
+    "interface": "eth0",
+    "opcua_ack_seen": false,
+    "opcua_hel_seen": true,
+    "opcua_phase": "session",
+    "opcua_security_mode": "None",
+    "ot_security": {
+      "direction": "client_to_server",
+      "observation_scope": "message_security_mode",
+      "observed_at": "2026-01-02T03:04:05Z",
+      "ot_confidentiality_capability": "unknown",
+      "ot_confidentiality_evidence": "protocol_mode",
+      "ot_confidentiality_state": "clear",
+      "ot_message_authentication_evidence": "opcua_none",
+      "ot_message_authentication_state": "absent",
+      "parser_status": "complete",
+      "schema": "vista.ot-security-observation/v1"
+    },
+    "reassembled": true,
+    "security_policy": "http://opcfoundation.org/UA/SecurityPolicy#None",
+    "security_policy_short": "None",
+    "session_id": "00000000-0000-4000-8000-000000000002"
+  },
+  "sensor_id": "3f2b8c1e-9a7d-4e65-b0c4-2d1e8f7a6b59",
+  "session_id": "00000000-0000-4000-8000-000000000002",
+  "source_ip": "192.0.2.10",
+  "timestamp": "2026-01-02T03:04:05Z",
+  "version": "None"
+}

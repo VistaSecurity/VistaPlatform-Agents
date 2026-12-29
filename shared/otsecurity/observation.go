@@ -84,20 +84,47 @@ func FrameWithDirection(observedAt time.Time, decodedClear bool, direction strin
 	return observation
 }
 
-// OPCUA returns evidence for an OPC UA observation. A SecurityPolicy URI is
-// intentionally not used to infer MessageSecurityMode; the current parser does
-// not decode that mode from a message.
+// The OPC UA MessageSecurityModes a parser can establish (OPC 10000-4 §7.20).
+const (
+	OPCUAModeNone           = "None"
+	OPCUAModeSign           = "Sign"
+	OPCUAModeSignAndEncrypt = "SignAndEncrypt"
+)
+
+// OPCUA returns evidence for an OPC UA observation without a mode. A
+// SecurityPolicy URI is intentionally not used to infer MessageSecurityMode:
+// one policy is used in more than one mode.
 func OPCUA(observedAt time.Time) map[string]interface{} {
 	return OPCUAWithDirection(observedAt, DirectionUnknown)
 }
 
-// OPCUAWithDirection returns an OPC UA observation with packet provenance.
+// OPCUAWithDirection returns an OPC UA observation without a mode, with packet
+// provenance. Both states stay unknown.
 func OPCUAWithDirection(observedAt time.Time, direction string) map[string]interface{} {
+	return OPCUAMode(observedAt, "", direction)
+}
+
+// OPCUAMode returns evidence for the MessageSecurityMode a session was seen to
+// use. The caller passes a mode only when the session's own messages
+// established it; any other value leaves both states unknown. Sign
+// authenticates messages without hiding them, so it is clear and authenticated.
+func OPCUAMode(observedAt time.Time, mode, direction string) map[string]interface{} {
 	observation := NewWithDirection(observedAt, direction)
-	// The parser records an OPC UA security-policy observation, but does not
-	// decode MessageSecurityMode. Keep that scope explicit while leaving both
-	// policy states unavailable.
 	observation["observation_scope"] = "message_security_mode"
+	set := func(confidentiality, evidence, authentication, authenticationEvidence string) {
+		observation["ot_confidentiality_state"] = confidentiality
+		observation["ot_confidentiality_evidence"] = evidence
+		observation["ot_message_authentication_state"] = authentication
+		observation["ot_message_authentication_evidence"] = authenticationEvidence
+	}
+	switch mode {
+	case OPCUAModeNone:
+		set("clear", "protocol_mode", "absent", "opcua_none")
+	case OPCUAModeSign:
+		set("clear", "protocol_mode", "present", "opcua_sign")
+	case OPCUAModeSignAndEncrypt:
+		set("protected", "protocol_mode", "present", "opcua_sign")
+	}
 	return observation
 }
 
