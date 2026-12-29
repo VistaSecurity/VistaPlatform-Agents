@@ -11,9 +11,11 @@
 # with a leading "v" stripped: the platform stores the bare version and shows
 # it as v{version}.
 #
-# CGO: the sensor links libpcap through cgo on Linux and macOS (a cross-build
-# needs the target's C toolchain and libpcap) and loads Npcap at run time on
-# Windows, so it builds with CGO_ENABLED=0 there. The device agent is pure Go
+# CGO: the sensor calls libpcap through cgo on Linux and macOS (a cross-build
+# needs the target's C toolchain and libpcap). On macOS it links the system's;
+# on Linux it opens the host's at run time, because distributions name it
+# differently (internal/sensor/capture/pcapload). On Windows it loads Npcap at
+# run time and builds with CGO_ENABLED=0. The device agent is pure Go
 # and always builds with CGO_ENABLED=0, so its binaries are statically linked.
 #
 # The installer for the target is copied beside the binary in dist/.

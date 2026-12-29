@@ -229,6 +229,39 @@ jobs:
             echo "::error::$bin was built with tags '$got'; release/agents.json says '$tags'"; exit 1
           fi
 
+  # The Linux sensor as released (scripts/build.sh on the release's runner
+  # image), started in containers of the distributions it is for. Debian and
+  # Ubuntu name libpcap differently from Fedora, RHEL and SUSE, and a binary
+  # that carries one of the names does not start on the others; no other job
+  # leaves Ubuntu. The images come from Docker Hub by tag and are not pinned,
+  # like kind's below: they are what a user has.
+  sensor-distros:
+    name: sensor-distros (Debian, Ubuntu, Fedora, Rocky, SUSE)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install libpcap-dev (the sensor is built against its headers)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libpcap-dev
+      - name: Build
+        run: scripts/build.sh sensor linux-amd64
+      - name: The installer's dependency check
+        run: node --test scripts/test-sensor-installer-dependencies.mjs
+      - name: Start, scan and capture on each distribution
+        run: scripts/test-sensor-distros.sh dist/sensor/linux-amd64/crypto-sensor
+
   # The agents in a real cluster: scripts/test-kubernetes.sh builds the two
   # images from this checkout, creates a kind cluster on the runner, applies
   # deploy/kubernetes/ under the restricted Pod Security Standard, asks the
@@ -322,7 +355,7 @@ jobs:
   pr-gate:
     name: pr-gate
     if: always()
-    needs: [workflow-guard, build-test, cross-build, container-build, kubernetes, lint, govulncheck]
+    needs: [workflow-guard, build-test, cross-build, container-build, sensor-distros, kubernetes, lint, govulncheck]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

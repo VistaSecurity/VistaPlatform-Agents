@@ -176,14 +176,19 @@ not there.
 
 ### Linux: libpcap
 
+This is about v7.3.2, the version step 1 downloads, and earlier ones. Later
+versions scan without the library, and find it under either name when you watch
+live traffic or read a capture file.
+
 On Debian and Ubuntu, install it and go back to step 3:
 
 ```bash
 sudo apt-get update && sudo apt-get install libpcap0.8
 ```
 
-Fedora, RHEL, Rocky and Alma have the library under another name. Install it,
-link the name the sensor looks for in this folder only, and go back to step 3:
+Fedora, RHEL, Rocky and Alma have the library under another name, which v7.3.2
+does not look for. Install it, link the name it does look for in this folder
+only, and go back to step 3:
 
 ```bash
 sudo dnf install libpcap

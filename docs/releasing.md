@@ -83,9 +83,9 @@ The smoke legs (`scripts/release/smoke.sh`, the `smoke` job of
 on GitHub-hosted linux/amd64, linux/arm64, darwin/amd64 (`macos-15-intel`),
 darwin/arm64 (`macos-15`) and windows/amd64 (`windows-2025`) runners. Each unpacks the packages for its machine,
 checks they hold the published binary and installer byte for byte, runs each
-binary's `-version` (on Linux and macOS the sensor loads the system's libpcap to
-get there) and the installer's dependency check. That proves the published
-bytes start and link on that system; it does not install a service, capture, or
+binary's `-version` (the sensor loads the system's libpcap there on Linux and
+macOS) and the installer's dependency check, which on Linux fails when libpcap
+did not load. That proves the published bytes start and link on that system; it does not install a service, capture, or
 register
 (the installers are tested for that in `scripts/`, and on real hosts before a
 platform release). What a leg executed is `runtime_qualified` in

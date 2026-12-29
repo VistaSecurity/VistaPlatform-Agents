@@ -46,9 +46,11 @@ design and the exact rules: [`design/standalone-mode.md`](design/standalone-mode
 
 3. Unpack it. You do not need to run the installer for standalone use.
 
-- The sensor is `crypto-sensor` (`crypto-sensor.exe` on Windows). It needs
-  libpcap on Linux and macOS, which the system usually has. On Windows,
-  `capture` needs [Npcap](https://npcap.com/#download); `scan` does not.
+- The sensor is `crypto-sensor` (`crypto-sensor.exe` on Windows). `scan` needs
+  nothing else. `capture` needs libpcap on Linux ([the package for your
+  distribution](sensor/LINUX_SETUP.md#what-you-need)) and
+  [Npcap](https://npcap.com/#download) on Windows; macOS includes it. On Linux,
+  sensors up to v7.3.2 need libpcap to start at all.
 - The device agent is `device-agent` (`device-agent.exe`). It needs nothing
   else.
 
