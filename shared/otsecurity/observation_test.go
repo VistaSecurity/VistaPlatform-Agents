@@ -62,3 +62,21 @@ func TestOPCUAURIHasNoModeInference(t *testing.T) {
 		t.Fatalf("URI-only observation inferred a security mode: %#v", got)
 	}
 }
+
+func TestOPCUAModeStates(t *testing.T) {
+	at := time.Date(2026, time.November, 28, 12, 0, 0, 0, time.UTC)
+	for mode, want := range map[string][4]interface{}{
+		OPCUAModeNone:           {"clear", "protocol_mode", "absent", "opcua_none"},
+		OPCUAModeSign:           {"clear", "protocol_mode", "present", "opcua_sign"},
+		OPCUAModeSignAndEncrypt: {"protected", "protocol_mode", "present", "opcua_sign"},
+		"":                      {"unknown", nil, "unknown", nil},
+		"Invalid":               {"unknown", nil, "unknown", nil},
+	} {
+		o := OPCUAMode(at, mode, DirectionClientToServer)
+		got := [4]interface{}{o["ot_confidentiality_state"], o["ot_confidentiality_evidence"],
+			o["ot_message_authentication_state"], o["ot_message_authentication_evidence"]}
+		if got != want {
+			t.Errorf("mode %q = %v, want %v", mode, got, want)
+		}
+	}
+}

@@ -321,27 +321,6 @@ func TestOTSecurity_Port102(t *testing.T) {
 	})
 }
 
-// An OPC UA Hello says nothing about the security mode of the messages that
-// follow, whatever the SecurityPolicy URI is.
-func TestOTSecurity_OPCUAStaysUnknown(t *testing.T) {
-	const uri = "http://opcfoundation.org/UA/SecurityPolicy#None"
-	body := make([]byte, 0, 80)
-	body = binary.LittleEndian.AppendUint32(body, 0)
-	body = binary.LittleEndian.AppendUint32(body, uint32(len(uri)))
-	body = append(body, uri...)
-	body = append(body, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff)
-	body = append(body, make([]byte, 16)...)
-	msg := append([]byte("OPNF"), 0, 0, 0, 0)
-	binary.LittleEndian.PutUint32(msg[4:8], uint32(8+len(body)))
-	msg = append(msg, body...)
-
-	got := one(t, otFlow(t, newOTCapture(t), otClientPort, 4840, msg), "OPC_UA")
-	ot := got.RawMetadata["ot_security"].(map[string]interface{})
-	if ot["ot_confidentiality_state"] != "unknown" || ot["ot_message_authentication_state"] != "unknown" {
-		t.Fatalf("OPC UA observation = %v, want both states unknown", ot)
-	}
-}
-
 // The whole OT records, as the capture path writes them, one golden per
 // protocol under fixtures/discovery-shapes/ot/. A platform test takes its
 // input from these rather than from a record somebody typed.
@@ -357,6 +336,10 @@ func TestOTRecordsMatchTheirGoldens(t *testing.T) {
 		"mms":         {102, [][]byte{cr, buildDTPDU(fromHex(t, mmsRead))}},
 		"s7comm":      {102, [][]byte{cr, buildDTPDU(fromHex(t, "32 01 0000 0000 0008 0000 f0 00 0001 0001 01e0"))}},
 		"s7-plus":     {102, [][]byte{cr, buildDTPDU(fromHex(t, "72 01 0004 31000004 72 01 0000"))}},
+		// Recorded sessions, see testdata/opcua/README.md.
+		"opcua-none":             {4840, opcuaMessages(opcuaRecording(t, "none"))},
+		"opcua-sign":             {4840, opcuaMessages(opcuaRecording(t, "sign"))},
+		"opcua-sign-and-encrypt": {4840, opcuaMessages(opcuaRecording(t, "sign-and-encrypt"))},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := otFlow(t, newOTCapture(t), otClientPort, c.port, c.payloads...)

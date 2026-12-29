@@ -25,12 +25,13 @@ import (
 //   Hello (HEL)     — first client → server message; confirms OPC UA service
 //   Acknowledge (ACK) — server → client; confirms server speaks OPC UA Binary
 //   OpenSecureChannel (OPN) — carries the SecurityPolicy URI
+//   Message (MSG)   — the requests made over the channel
 //
-// We extract the SecurityPolicy URI (e.g. "...#Basic256Sha256") from the
-// OPN body. The sender certificate is also in the OPN body as a ByteString
-// — we don't currently parse it through the cert pipeline (that's a
-// follow-up; the framing and offsets are correct so layering on the x509
-// extraction is straightforward when product wants it).
+// We extract the SecurityPolicy URI (e.g. "...#Basic256Sha256") and the
+// sender certificate from the OPN body, and the MessageSecurityMode from the
+// OPN and the MSGs after it (opcua_mode.go). One record is written per channel,
+// once the mode is established, or without a mode when the connection ends or
+// has carried many messages without establishing it.
 //
 // Reference: OPC 10000-6 §7 (Mappings) for binary message structure;
 // OPC 10000-7 §6 for SecurityPolicies.
@@ -40,6 +41,12 @@ import (
 // 3-letter prefix for classification.
 const (
 	opcuaHeaderLen = 8 // 4-byte type + 4-byte LE size
+	// opcuaMaxHeld is the largest HEL/ACK/OPN read. An OPN carries a
+	// certificate chain at most. A MSG is never held: only its first bytes are.
+	opcuaMaxHeld = 16384
+	// opcuaMaxMessage is the largest believable size field. Beyond it the
+	// bytes are not OPC UA framing.
+	opcuaMaxMessage = 1 << 24
 )
 
 // opcuaSessionState tracks one TCP flow's accumulated bytes and the
@@ -52,13 +59,15 @@ type opcuaSessionState struct {
 	direction  string
 	iface      string
 	buffer     []byte
+	skip       int // bytes of the current message still to pass over
 
-	helSeen        bool
-	ackSeen        bool
-	emittedBasic   bool // emitted the bare OPC UA finding (HEL/ACK level)
-	emittedPolicy  bool // emitted with SecurityPolicy URI (OPN level)
-	securityPolicy string
-	senderCerts    []models.CertificateInfo // extracted from OPN SenderCertificate ByteString
+	helSeen      bool
+	ackSeen      bool
+	emittedBasic bool // emitted the bare OPC UA finding (HEL/ACK level)
+	channel      opcuaChannel
+	settled      bool                     // the latest channel's mode was established
+	recorded     bool                     // something was recorded for a policy on this connection
+	senderCerts  []models.CertificateInfo // extracted from OPN SenderCertificate ByteString
 
 	lastSeen time.Time
 }
@@ -153,57 +162,67 @@ type OPCUAStream struct {
 
 func (s *OPCUAStream) Reassembled(reassembly []tcpassembly.Reassembly) {
 	for _, r := range reassembly {
-		s.state.buffer = append(s.state.buffer, r.Bytes...)
+		if r.Skip != 0 {
+			// Bytes are missing: what is held will not be completed.
+			s.state.buffer, s.state.skip = nil, 0
+			s.state.channel.lost()
+		}
 		s.state.lastSeen = time.Now()
+		data := r.Bytes
+		if n := min(s.state.skip, len(data)); n > 0 {
+			s.state.skip -= n
+			data = data[n:]
+		}
+		if len(data) > 0 {
+			s.state.buffer = append(s.state.buffer, data...)
+			s.processBuffer()
+		}
 	}
-	if len(s.state.buffer) > 16384 {
-		s.state.buffer = s.state.buffer[:16384]
-	}
-	s.processBuffer()
 }
 
 func (s *OPCUAStream) ReassemblyComplete() {
-	s.processBuffer()
+	s.recordUnsettled()
 	s.factory.mu.Lock()
 	delete(s.factory.sessions, s.key)
 	s.factory.mu.Unlock()
 }
 
-// processBuffer walks complete OPC UA Binary messages from the buffer.
-// Stops once we've extracted a SecurityPolicy URI — that's the strongest
-// classification this passive parser produces.
+// processBuffer walks the OPC UA Binary messages in the buffer. What it leaves
+// there is the start of one message, no longer than opcuaMaxHeld.
 func (s *OPCUAStream) processBuffer() {
-	if s.state.emittedPolicy {
-		s.state.buffer = nil
-		return
-	}
-
 	buf := s.state.buffer
-	consumed := 0
-	for consumed+opcuaHeaderLen <= len(buf) {
-		view := buf[consumed:]
+	for len(buf) >= opcuaHeaderLen {
 		// Validate: first 3 bytes must be a known message type prefix and
 		// the 4th byte must be ASCII 'F'/'C'/'A'. If not, this isn't OPC
 		// UA Binary — drop the buffer.
-		typ := string(view[0:3])
-		flag := view[3]
-		if (flag != 'F' && flag != 'C' && flag != 'A') || !isOPCUAType(typ) {
-			s.state.buffer = nil
-			return
-		}
-		size := int(binary.LittleEndian.Uint32(view[4:8]))
-		if size < opcuaHeaderLen || size > len(view) {
-			break // wait for more bytes
-		}
-		s.handleMessage(typ, view[:size])
-		consumed += size
-		if s.state.emittedPolicy {
+		typ := string(buf[0:3])
+		flag := buf[3]
+		size := int(binary.LittleEndian.Uint32(buf[4:8]))
+		if (flag != 'F' && flag != 'C' && flag != 'A') || !isOPCUAType(typ) ||
+			size < opcuaHeaderLen || size > opcuaMaxMessage {
+			s.state.channel.lost()
+			buf = nil
 			break
 		}
+		need := size
+		switch {
+		case typ == "MSG" || typ == "CLO" || typ == "ERR":
+			need = min(size, opcuaMessagePrefix)
+		case size > opcuaMaxHeld:
+			// Too long to hold. If it was an OPN, its channel is unknown.
+			s.state.channel = opcuaChannel{}
+			typ, need = "", opcuaHeaderLen
+		}
+		if len(buf) < need {
+			break // wait for more bytes
+		}
+		s.handleMessage(typ, buf[:need], size)
+		n := min(size, len(buf))
+		s.state.skip = size - n
+		buf = buf[n:]
 	}
-	if consumed > 0 {
-		s.state.buffer = buf[consumed:]
-	}
+	// A copy, so that a short remainder does not keep a long run alive.
+	s.state.buffer = append([]byte(nil), buf...)
 }
 
 func isOPCUAType(t string) bool {
@@ -214,10 +233,11 @@ func isOPCUAType(t string) bool {
 	return false
 }
 
-// handleMessage dispatches one OPC UA Binary message. HEL/ACK confirm the
-// service is OPC UA; OPN carries the SecurityPolicyURI which is the more
-// valuable inventory data.
-func (s *OPCUAStream) handleMessage(typ string, msg []byte) {
+// handleMessage dispatches one OPC UA Binary message of size bytes. HEL/ACK
+// confirm the service is OPC UA; OPN carries the SecurityPolicyURI, and the MSGs
+// after it settle the MessageSecurityMode. msg is the whole message, or for a
+// MSG its first bytes.
+func (s *OPCUAStream) handleMessage(typ string, msg []byte, size int) {
 	switch typ {
 	case "HEL":
 		s.state.helSeen = true
@@ -226,7 +246,7 @@ func (s *OPCUAStream) handleMessage(typ string, msg []byte) {
 		// Once we've seen at least one of HEL/ACK, emit a basic OPC UA
 		// finding. The SecurityPolicy URI from OPN will upgrade it.
 		if !s.state.emittedBasic {
-			s.emit("hello-ack", "")
+			s.emit("hello-ack", 0)
 		}
 	case "OPN":
 		// OPN body layout (after the 8-byte header):
@@ -240,12 +260,33 @@ func (s *OPCUAStream) handleMessage(typ string, msg []byte) {
 				s.state.senderCerts = discovery.ExtractCertificatesFromX509([]*x509.Certificate{cert})
 			}
 		}
-		if uri != "" {
-			s.state.securityPolicy = uri
-			s.emit("open-secure-channel", uri)
-		} else if !s.state.emittedBasic {
-			s.emit("open-secure-channel", "")
+		// A long-lived connection renews its channel with another OPN, about
+		// hourly. Its mode is then established again, and reported again when
+		// the dedup window has passed.
+		s.state.channel.open(uri, msg)
+		s.state.settled = false
+		if uri == "" && !s.state.emittedBasic {
+			s.emit("open-secure-channel", 0)
 		}
+	case "MSG":
+		if s.state.settled || s.state.direction != otsecurity.DirectionClientToServer {
+			return
+		}
+		if mode := s.state.channel.message(msg, size); mode != 0 {
+			s.state.settled = true
+			s.emit("session", mode)
+		} else if s.state.channel.messages == opcuaUnsettledAfter {
+			s.recordUnsettled()
+		}
+	}
+}
+
+// recordUnsettled records the channel's policy without a mode, unless this
+// connection has already recorded one: a renewal whose mode has not been read
+// yet says less than the record before it.
+func (s *OPCUAStream) recordUnsettled() {
+	if s.state.channel.policy != "" && !s.state.recorded {
+		s.emit("open-secure-channel", 0)
 	}
 }
 
@@ -302,24 +343,20 @@ func opcuaParseOPNBody(msg []byte) (string, []byte) {
 	return uri, cert
 }
 
-// emit constructs a CryptoDiscovery for the OPC UA session. `phase`
-// distinguishes the bare HEL/ACK detection from the SecurityPolicy-URI
-// upgrade; `policyURI` is empty for the basic finding.
-func (s *OPCUAStream) emit(phase, policyURI string) {
-	dedupKey := "OPC_UA"
+// emit constructs a CryptoDiscovery for the OPC UA session. `phase` says what
+// was read: the bare HEL/ACK, the OpenSecureChannel's policy, or the session's
+// messages, which is when `mode` is not 0.
+func (s *OPCUAStream) emit(phase string, mode uint32) {
+	policyURI := s.state.channel.policy
+	s.state.emittedBasic = true
+	version, dedupKey := "OPC UA Binary", "OPC_UA"
 	if policyURI != "" {
-		dedupKey = "OPC_UA-OPN"
+		s.state.recorded = true
+		version = opcuaVersion(policyURI, mode)
+		dedupKey = opcuaDedupKey(version)
 	}
-	if s.factory.cache != nil && s.state.serverIP != "" {
-		shouldReport, _ := s.factory.cache.ShouldReport(s.state.serverIP, s.state.serverPort, dedupKey)
-		if !shouldReport {
-			if policyURI != "" {
-				s.state.emittedPolicy = true
-			} else {
-				s.state.emittedBasic = true
-			}
-			return
-		}
+	if !s.shouldReport(dedupKey, policyURI, mode) {
+		return
 	}
 
 	metadata := map[string]interface{}{
@@ -329,7 +366,10 @@ func (s *OPCUAStream) emit(phase, policyURI string) {
 		"opcua_hel_seen": s.state.helSeen,
 		"opcua_ack_seen": s.state.ackSeen,
 	}
-	metadata[otsecurity.Key] = otsecurity.OPCUAWithDirection(time.Now(), s.state.direction)
+	metadata[otsecurity.Key] = otsecurity.OPCUAMode(time.Now(), opcuaModeNames[mode], s.state.direction)
+	if mode != 0 {
+		metadata["opcua_security_mode"] = opcuaModeNames[mode]
+	}
 	if policyURI != "" {
 		metadata["security_policy"] = policyURI
 		metadata["security_policy_short"] = opcuaPolicyShortName(policyURI)
@@ -362,11 +402,6 @@ func (s *OPCUAStream) emit(phase, policyURI string) {
 		metadata["certificates"] = certsSlice
 	}
 
-	version := "OPC UA Binary"
-	if policyURI != "" {
-		version = opcuaPolicyShortName(policyURI)
-	}
-
 	discovery := &models.CryptoDiscovery{
 		ID:              uuid.New().String(),
 		SensorID:        s.factory.sensorID,
@@ -383,17 +418,34 @@ func (s *OPCUAStream) emit(phase, policyURI string) {
 		SessionID:       s.state.sessionID,
 		CreatedAt:       time.Now(),
 	}
-	if policyURI != "" {
-		s.state.emittedPolicy = true
-	}
-	s.state.emittedBasic = true
-
 	select {
 	case s.factory.discoveries <- discovery:
 	default:
 		log.Printf("Warning: OPC UA discovery channel full, dropping session %s", s.state.sessionID)
 	}
 }
+
+// shouldReport is the per-endpoint dedup: once per TTL for each policy and
+// mode. A record without a mode does not follow one that established a mode of
+// the same policy, and does not keep that one from being reported.
+func (s *OPCUAStream) shouldReport(key, policyURI string, mode uint32) bool {
+	c, ip, port := s.factory.cache, s.state.serverIP, s.state.serverPort
+	if c == nil || ip == "" {
+		return true
+	}
+	if policyURI != "" && mode == 0 {
+		for m := range opcuaModeNames {
+			if c.RecentlyReported(ip, port, opcuaDedupKey(opcuaVersion(policyURI, m))) {
+				return false
+			}
+		}
+		key += "-undecoded" // the policy None is named the same with and without its mode
+	}
+	report, _ := c.ShouldReport(ip, port, key)
+	return report
+}
+
+func opcuaDedupKey(version string) string { return "OPC_UA-OPN-" + version }
 
 // opcuaPolicyShortName returns the trailing identifier of an OPC UA
 // SecurityPolicy URI (e.g. "Basic256Sha256" from

@@ -33,7 +33,7 @@ replacement strength.
 | TLS | negotiated version, cipher suite, key exchange/group, offered versions and ciphers | An IP port, including 443 or 8443, does not prove IEC 62351 applicability. |
 | Certificates | signature algorithm, key algorithm, key size, fingerprint, chain order, validity, validation, SCT and OCSP facts | A missing field is not a passing threshold. Platform policy owns algorithm and size requirements. |
 | DNP3 | `sa_active`, `sa_version`, `mac_algorithm_id`, `mac_algorithm_name`, `plaintext_dnp3`, transport | Secure Authentication proves an authentication mechanism was observed. It does not prove encryption or confidentiality. `sa_active=false` describes the decoded session, not an estate-wide absence. |
-| OPC UA | full and short SecurityPolicy URI, OPN/HEL/ACK phase facts, sender certificate | A SecurityPolicy URI does not reveal `MessageSecurityMode`. Encryption remains unknown until the agent observes `SignAndEncrypt` or separate transport encryption evidence. |
+| OPC UA | full and short SecurityPolicy URI, OPN/HEL/ACK phase facts, sender certificate, the `MessageSecurityMode` a session was seen to use | A SecurityPolicy URI does not reveal `MessageSecurityMode`. Both states remain unknown until the session's own messages establish the mode. |
 | MMS/ICCP/S7 | decoded protocol and `iec62351_applicable=true` for MMS/ICCP | S7 and generic TLS do not inherit applicability from a port. |
 
 ## Managed and standalone seams
@@ -87,7 +87,12 @@ decoder does not read it. Message authentication stays unknown for all of
 them. The active probes follow the same rule: a decoded Modbus Function 43
 answer and a decoded BACnet I-Am are clear; EtherNet/IP List Identity and OPC
 UA Hello answers are unknown. OPC UA URI-only observations leave both states
-unknown. TLS ServerHello output records the selected-suite capability
+unknown. An OPC UA mode is established by two facts together: whether the
+OpenSecureChannel request was readable (it is sent in the clear only when the
+mode is None), and whether the messages after it are. None and Sign also need a
+request that is sent only inside an activated session, because a client may open
+a None channel just to ask for a server's endpoints; SignAndEncrypt needs three
+messages in a row that can only be ciphertext. TLS ServerHello output records the selected-suite capability
 (`non_null`, `none`, or `unknown`) with server-to-client provenance while
 actual protected traffic remains unknown without completion evidence. Unknown
 or unsupported parser output never becomes a policy pass or failure.
@@ -114,7 +119,8 @@ AG7-F1 is held by focused discovery, capture and standalone-output tests:
   port-derived applicability;
 - MMS/ICCP retains factual applicability through the existing decoder tests;
 - DNP3 retains plaintext and exact SA/MAC facts without a generic grade;
-- OPC UA retains full and short policy URI without a generic grade;
+- OPC UA retains full and short policy URI without a generic grade, and states a
+  mode only for recorded sessions that establish it;
 - standalone output preserves `iec62351_applicable` and exact evidence while
   scrubbing only retired judgment fields.
 
