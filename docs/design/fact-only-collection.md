@@ -77,7 +77,16 @@ packet direction when the assembler can establish it, and separate fields for
 confidentiality state/capability and message-authentication state/evidence. A
 complete decoded DNP3 frame, including a Secure Authentication frame, records
 clear-frame evidence; Secure Authentication additionally records positive
-message authentication. OPC UA URI-only observations leave both states
+message authentication. A Modbus, S7Comm, MMS, ICCP, EtherNet/IP or HART-IP
+message records clear-frame evidence only once the protocol's own message was
+decoded: a port, a TPKT/COTP connection, an ICCP association, an S7 protocol
+byte, or an EtherNet/IP discovery command (which CIP Security devices also
+answer in the clear) leaves the state unknown. S7-Plus is always unknown,
+because newer firmware carries it inside TLS on the same port and this
+decoder does not read it. Message authentication stays unknown for all of
+them. The active probes follow the same rule: a decoded Modbus Function 43
+answer and a decoded BACnet I-Am are clear; EtherNet/IP List Identity and OPC
+UA Hello answers are unknown. OPC UA URI-only observations leave both states
 unknown. TLS ServerHello output records the selected-suite capability
 (`non_null`, `none`, or `unknown`) with server-to-client provenance while
 actual protected traffic remains unknown without completion evidence. Unknown

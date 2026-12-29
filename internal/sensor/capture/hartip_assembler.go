@@ -11,6 +11,7 @@ import (
 	"github.com/gopacket/gopacket/tcpassembly"
 	"github.com/vistasecurity/vistaplatform-agents/internal/sensor/cache"
 	"github.com/vistasecurity/vistaplatform-agents/internal/sensor/models"
+	"github.com/vistasecurity/vistaplatform-agents/shared/otsecurity"
 )
 
 // HART-IP (HCF Spec 85) passive detector for TCP and UDP port 5094.
@@ -26,6 +27,8 @@ import (
 //
 //	Version(1)  MessageType(1)  MessageID(1)  Status(1)
 //	SequenceNumber(2)  ByteCount(2)  Payload(N)
+//
+// ByteCount is the length of the whole message, this 8-byte header included.
 //
 // Version is always 0x01. MessageType values:
 //
@@ -59,6 +62,9 @@ const (
 	hartIPMsgPublishRequest = 0x03
 	hartIPMsgNAK            = 0x04
 )
+
+// hartIPMsgIDTokenPassingPDU is the highest version 1 message ID.
+const hartIPMsgIDTokenPassingPDU = 3
 
 // hartIPMessageTypeName returns a human-readable label for a recognized
 // HART-IP message type, or "" when the code is not one of the valid
@@ -117,6 +123,14 @@ func parseHARTIPHeader(buf []byte) (hartIPHeader, bool) {
 	}, true
 }
 
+// decodedIn reports whether the header describes a version 1 message of size
+// bytes that the protocol defines: a request, response or publish notification
+// with one of the four version 1 message IDs (session initiate, session close,
+// keep-alive, token-passing PDU).
+func (h hartIPHeader) decodedIn(size int) bool {
+	return int(h.byteCount) == size && h.messageType <= hartIPMsgPublishNotify && h.messageID <= hartIPMsgIDTokenPassingPDU
+}
+
 // hartIPSessionState tracks one TCP flow's accumulated bytes plus first
 // observed metadata. UDP datagrams don't use this; they go through
 // parseHARTIPPacket directly.
@@ -125,9 +139,10 @@ type hartIPSessionState struct {
 	serverIP   string
 	serverPort int
 	clientIP   string
+	direction  string
 	iface      string
 	buffer     []byte
-	emitted    bool
+	emitted    bool // the flow has its final record; nothing more to parse
 	lastSeen   time.Time
 }
 
@@ -186,6 +201,7 @@ func (f *HARTIPStreamFactory) New(netFlow, transportFlow gopacket.Flow) tcpassem
 			serverIP:   serverIP,
 			serverPort: serverPort,
 			clientIP:   clientIP,
+			direction:  otFlowDirection(srcPort, dstPort, hartIPPort),
 			iface:      iface,
 			lastSeen:   time.Now(),
 		}
@@ -235,47 +251,42 @@ func (s *HARTIPStream) ReassemblyComplete() {
 	s.factory.mu.Unlock()
 }
 
-// processBuffer consumes complete HART-IP messages from the buffer.
-// Stops after the first valid message triggers an emission; subsequent
-// messages in the session refresh lastSeen but don't re-emit (dedup is
-// handled by ConnectionCache).
+// processBuffer consumes complete HART-IP messages from the buffer. It stops
+// at the first message it decodes.
 func (s *HARTIPStream) processBuffer() {
-	if s.state.emitted {
-		s.state.buffer = nil
-		return
+	for !s.state.emitted {
+		buf := s.state.buffer
+		if len(buf) < hartIPHeaderLen {
+			return
+		}
+		hdr, ok := parseHARTIPHeader(buf)
+		// The byte count covers the header; one below it is not usable.
+		totalLen := max(int(hdr.byteCount), hartIPHeaderLen)
+		if !ok || totalLen > hartIPMaxBufferLen {
+			// Not a HART-IP message (non-HART-IP traffic that landed on port
+			// 5094), or one the bounded buffer can never hold — drop the
+			// whole buffer.
+			break
+		}
+		if len(buf) < totalLen {
+			return // wait for more bytes
+		}
+		s.emitDiscovery(hdr, "tcp", hdr.decodedIn(totalLen))
+		s.state.buffer = buf[totalLen:]
 	}
-	buf := s.state.buffer
-	if len(buf) < hartIPHeaderLen {
-		return
-	}
-	hdr, ok := parseHARTIPHeader(buf)
-	if !ok {
-		// Not a HART-IP message — drop the buffer to avoid burning CPU
-		// on non-HART-IP traffic that lands on port 5094 (rare but
-		// possible with bad firewall rules).
-		s.state.buffer = nil
-		return
-	}
-	totalLen := hartIPHeaderLen + int(hdr.byteCount)
-	if len(buf) < totalLen {
-		return // wait for more bytes
-	}
-	s.emitDiscovery(hdr, "tcp")
-	s.state.buffer = buf[totalLen:]
+	s.state.buffer = nil
 }
 
 // emitDiscovery reports the HART-IP session. Dedup via ConnectionCache
 // so repeated connections to the same server collapse to one finding
 // per TTL window.
-func (s *HARTIPStream) emitDiscovery(hdr hartIPHeader, transport string) {
-	if s.factory.cache != nil && s.state.serverIP != "" {
-		shouldReport, _ := s.factory.cache.ShouldReport(s.state.serverIP, s.state.serverPort, "HART-IP-"+transport)
-		if !shouldReport {
-			s.state.emitted = true
-			return
-		}
+func (s *HARTIPStream) emitDiscovery(hdr hartIPHeader, transport string, decodedClear bool) {
+	s.state.emitted = decodedClear
+	if !shouldReportOT(s.factory.cache, s.state.serverIP, s.state.serverPort, "HART-IP-"+transport, decodedClear) {
+		return
 	}
 	metadata := buildHARTIPMetadata(s.state.sessionID, hdr, transport, s.state.iface, true)
+	metadata[otsecurity.Key] = otsecurity.FrameWithDirection(time.Now(), decodedClear, s.state.direction)
 	discovery := &models.CryptoDiscovery{
 		ID:              uuid.New().String(),
 		SensorID:        s.factory.sensorID,
@@ -292,7 +303,6 @@ func (s *HARTIPStream) emitDiscovery(hdr hartIPHeader, transport string) {
 		SessionID:       s.state.sessionID,
 		CreatedAt:       time.Now(),
 	}
-	s.state.emitted = true
 	select {
 	case s.factory.discoveries <- discovery:
 	default:
@@ -347,15 +357,14 @@ func parseHARTIPPacket(payload []byte, srcIP, dstIP string, srcPort, dstPort int
 		clientIP = dstIP
 	}
 
-	if connCache != nil && serverIP != "" {
-		shouldReport, _ := connCache.ShouldReport(serverIP, serverPort, "HART-IP-udp")
-		if !shouldReport {
-			return nil
-		}
+	decodedClear := hdr.decodedIn(len(payload))
+	if !shouldReportOT(connCache, serverIP, serverPort, "HART-IP-udp", decodedClear) {
+		return nil
 	}
 
 	sessionID := uuid.New().String()
 	metadata := buildHARTIPMetadata(sessionID, hdr, "udp", iface, false)
+	metadata[otsecurity.Key] = otsecurity.FrameWithDirection(time.Now(), decodedClear, otFlowDirection(srcPort, dstPort, hartIPPort))
 	return &models.CryptoDiscovery{
 		ID:              uuid.New().String(),
 		SensorID:        sensorID,

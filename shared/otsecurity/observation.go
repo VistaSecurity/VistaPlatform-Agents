@@ -67,6 +67,23 @@ func DNP3WithDirection(observedAt time.Time, plaintext, secureAuthentication boo
 	return observation
 }
 
+// FrameWithDirection returns evidence for one message of a control protocol
+// that has no encryption of its own (Modbus, S7Comm, MMS, EtherNet/IP,
+// HART-IP, BACnet/IP). decodedClear is true only when the parser decoded the
+// application protocol's own message in the clear. Recognising a port, a
+// transport header or a protocol byte is not that, and leaves the state
+// unknown. Message authentication stays unknown either way: one message
+// without an authenticator says nothing about the session.
+func FrameWithDirection(observedAt time.Time, decodedClear bool, direction string) map[string]interface{} {
+	observation := NewWithDirection(observedAt, direction)
+	observation["observation_scope"] = "frame"
+	if decodedClear {
+		observation["ot_confidentiality_state"] = "clear"
+		observation["ot_confidentiality_evidence"] = "clear_frame"
+	}
+	return observation
+}
+
 // OPCUA returns evidence for an OPC UA observation. A SecurityPolicy URI is
 // intentionally not used to infer MessageSecurityMode; the current parser does
 // not decode that mode from a message.

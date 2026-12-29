@@ -11,6 +11,7 @@ import (
 	"github.com/gopacket/gopacket/tcpassembly"
 	"github.com/vistasecurity/vistaplatform-agents/internal/sensor/cache"
 	"github.com/vistasecurity/vistaplatform-agents/internal/sensor/models"
+	"github.com/vistasecurity/vistaplatform-agents/shared/otsecurity"
 )
 
 // Modbus/TCP (TCP port 502, MBAP-wrapped Modbus PDU) is the dominant OT
@@ -99,9 +100,10 @@ type modbusSessionState struct {
 	serverIP   string
 	serverPort int
 	clientIP   string
+	direction  string
 	iface      string
 	buffer     []byte
-	emitted    bool
+	emitted    bool // the flow has its final record; nothing more to parse
 	lastSeen   time.Time
 }
 
@@ -164,6 +166,7 @@ func (f *ModbusStreamFactory) New(netFlow, transportFlow gopacket.Flow) tcpassem
 			serverIP:   serverIP,
 			serverPort: serverPort,
 			clientIP:   clientIP,
+			direction:  otFlowDirection(srcPort, dstPort, 502),
 			iface:      iface,
 			lastSeen:   time.Now(),
 		}
@@ -219,63 +222,54 @@ func (s *ModbusStream) ReassemblyComplete() {
 	s.factory.mu.Unlock()
 }
 
-// processBuffer consumes complete MBAP frames from the buffer. Stops at the
-// first valid frame that triggers a discovery emission to keep work bounded;
-// subsequent frames in the same session just refresh lastSeen via Reassembled.
+// processBuffer consumes complete MBAP frames from the buffer. It stops at the
+// first frame it decodes; a complete frame with a function code outside the
+// standard set is reported too, but parsing goes on past it.
 func (s *ModbusStream) processBuffer() {
-	if s.state.emitted {
-		// We've already classified this flow as Modbus — drain the buffer
-		// to keep memory bounded; no need to reparse.
-		s.state.buffer = nil
-		return
-	}
-
-	buf := s.state.buffer
-	// One frame per call: the first complete MBAP frame emits the discovery and
-	// we stop. Written as an `if` rather than a `for` because every path out of
-	// this block exits on the first pass anyway — the loop form implied a second
-	// iteration that could never happen.
-	if len(buf) >= modbusMBAPHeaderLen+1 { // header + at least the function-code byte
+	for !s.state.emitted {
+		buf := s.state.buffer
+		if len(buf) < modbusMBAPHeaderLen+1 { // header + at least the function-code byte
+			return
+		}
 		// Protocol ID must be 0x0000 for Modbus/TCP. If it's not, this isn't
 		// a Modbus stream — drop the whole buffer to avoid burning CPU on
 		// non-Modbus traffic that happened to land on port 502.
-		protoID := binary.BigEndian.Uint16(buf[2:4])
-		if protoID != modbusTCPProtocolID {
-			s.state.buffer = nil
-			return
+		if binary.BigEndian.Uint16(buf[2:4]) != modbusTCPProtocolID {
+			break
 		}
-
-		length := int(binary.BigEndian.Uint16(buf[4:6]))
 		// Length covers UnitID + PDU. Sanity-check before waiting for more
 		// bytes — a frame longer than the spec maximum is malformed.
+		length := int(binary.BigEndian.Uint16(buf[4:6]))
 		if length < 2 || length > modbusMaxFrameLen-modbusMBAPHeaderLen {
-			s.state.buffer = nil
-			return
+			break
 		}
 		totalLen := modbusMBAPHeaderLen + length
-		// Short of a full frame we leave buf untouched and wait for more bytes.
-		if len(buf) >= totalLen {
-			txID := binary.BigEndian.Uint16(buf[0:2])
-			unitID := buf[6]
-			funcCode := buf[7]
-
-			s.emitDiscovery(txID, unitID, funcCode)
-			buf = buf[totalLen:]
+		if len(buf) < totalLen {
+			return // wait for more bytes
 		}
+		s.emitDiscovery(binary.BigEndian.Uint16(buf[0:2]), buf[6], buf[7], modbusPDUDecoded(buf[7:totalLen]))
+		s.state.buffer = buf[totalLen:]
 	}
-	s.state.buffer = buf
+	s.state.buffer = nil
+}
+
+// modbusPDUDecoded reports whether a complete PDU is a standard Modbus request
+// or response, or the two-byte exception to one. Modbus has no encryption, so
+// such a PDU was sent in the clear.
+func modbusPDUDecoded(pdu []byte) bool {
+	if modbusFunctionName(pdu[0]&0x7F) == "Unknown" {
+		return false
+	}
+	return pdu[0]&0x80 == 0 || len(pdu) == 2
 }
 
 // emitDiscovery reports the Modbus session. Dedup is via ConnectionCache so
 // repeated Modbus sessions to the same server within the TTL window collapse
 // to one discovery — same model the TLS / SSH / SMB paths use.
-func (s *ModbusStream) emitDiscovery(txID uint16, unitID, funcCode uint8) {
-	if s.factory.cache != nil && s.state.serverIP != "" {
-		shouldReport, _ := s.factory.cache.ShouldReport(s.state.serverIP, s.state.serverPort, "Modbus")
-		if !shouldReport {
-			s.state.emitted = true
-			return
-		}
+func (s *ModbusStream) emitDiscovery(txID uint16, unitID, funcCode uint8, decodedClear bool) {
+	s.state.emitted = decodedClear
+	if !shouldReportOT(s.factory.cache, s.state.serverIP, s.state.serverPort, "Modbus", decodedClear) {
+		return
 	}
 
 	metadata := map[string]interface{}{
@@ -289,7 +283,8 @@ func (s *ModbusStream) emitDiscovery(txID uint16, unitID, funcCode uint8) {
 		// Absence of crypto is itself the finding — surface it explicitly so
 		// the compliance engine and UI can render it without inferring from
 		// CipherSuite=="".
-		"security": "none",
+		"security":     "none",
+		otsecurity.Key: otsecurity.FrameWithDirection(time.Now(), decodedClear, s.state.direction),
 	}
 	if s.state.iface != "" {
 		metadata["interface"] = s.state.iface
@@ -311,8 +306,6 @@ func (s *ModbusStream) emitDiscovery(txID uint16, unitID, funcCode uint8) {
 		SessionID:       s.state.sessionID,
 		CreatedAt:       time.Now(),
 	}
-	s.state.emitted = true
-
 	select {
 	case s.factory.discoveries <- discovery:
 	default:

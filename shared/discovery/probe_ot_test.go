@@ -142,6 +142,7 @@ func TestProbeModbus_ReadDeviceIdentificationOK(t *testing.T) {
 	if finding.Metadata["security"] != "none" {
 		t.Errorf("security=%v, want none", finding.Metadata["security"])
 	}
+	wantOTState(t, finding, "clear")
 	if finding.Metadata["function_43_supported"] != true {
 		t.Errorf("function_43_supported=%v, want true", finding.Metadata["function_43_supported"])
 	}
@@ -190,6 +191,7 @@ func TestProbeModbus_ExceptionResponseStillIdentifiesDevice(t *testing.T) {
 	if finding.Metadata["modbus_exception_code"] != 1 {
 		t.Errorf("modbus_exception_code=%v, want 1", finding.Metadata["modbus_exception_code"])
 	}
+	wantOTState(t, finding, "clear")
 }
 
 // =============================================================================
@@ -246,6 +248,7 @@ func TestProbeOPCUA_AckResponseParsesCorrectly(t *testing.T) {
 	if finding.Metadata["opcua_max_chunk_count"] != uint32(5) {
 		t.Errorf("opcua_max_chunk_count=%v, want 5", finding.Metadata["opcua_max_chunk_count"])
 	}
+	wantOTState(t, finding, "unknown") // Hello precedes any security negotiation
 }
 
 // =============================================================================
@@ -323,6 +326,7 @@ func TestProbeEtherNetIP_ListIdentityResponse(t *testing.T) {
 	if finding.Metadata["product_name"] != "Allen-Bradley CompactLogix" {
 		t.Errorf("product_name=%v", finding.Metadata["product_name"])
 	}
+	wantOTState(t, finding, "unknown") // CIP Security devices answer this in the clear too
 }
 
 // =============================================================================
@@ -386,5 +390,69 @@ func TestProbeBACnet_IAmResponseDecodesDeviceInstance(t *testing.T) {
 	}
 	if finding.Metadata["bacnet_object_type"] != 8 {
 		t.Errorf("bacnet_object_type=%v, want 8 (device)", finding.Metadata["bacnet_object_type"])
+	}
+	wantOTState(t, finding, "clear")
+}
+
+// wantOTState asserts what a probe's answer says about confidentiality, and
+// that it never says anything about message authentication.
+func wantOTState(t *testing.T, r *ProbeResult, state string) {
+	t.Helper()
+	ot, ok := r.Metadata["ot_security"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("%s probe result carries no ot_security object", r.Protocol)
+	}
+	evidence := interface{}(nil)
+	if state == "clear" {
+		evidence = "clear_frame"
+	}
+	if ot["ot_confidentiality_state"] != state || ot["ot_confidentiality_evidence"] != evidence ||
+		ot["ot_message_authentication_state"] != "unknown" || ot["direction"] != "server_to_client" ||
+		ot["parser_status"] != "complete" || ot["schema"] != "vista.ot-security-observation/v1" {
+		t.Errorf("%s ot_security = %v, want state %s", r.Protocol, ot, state)
+	}
+}
+
+// A BACnet/IP answer that is not a decoded I-Am from a device object, and a
+// Modbus answer that is not a well-formed one, prove nothing.
+func TestOTProbes_UndecodedAnswersStayUnknown(t *testing.T) {
+	t.Parallel()
+	for name, answer := range map[string][]byte{
+		"BVLC result":                {0x81, 0x00, 0x00, 0x06, 0x00, 0x30, 0, 0},
+		"I-Am naming no device":      {0x81, 0x0A, 0x00, 0x0D, 0x01, 0x00, 0x10, 0x00, 0xC4, 0x00, 0x00, 0x30, 0x39},
+		"I-Am with the wrong length": {0x81, 0x0A, 0x00, 0x20, 0x01, 0x00, 0x10, 0x00, 0xC4, 0x02, 0x00, 0x30, 0x39},
+	} {
+		pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			buf := make([]byte, 64)
+			if _, addr, err := pc.ReadFrom(buf); err == nil {
+				_, _ = pc.WriteTo(answer, addr)
+			}
+		}()
+		r, err := probeBACnet(NewProber(2*time.Second), "", "127.0.0.1", pc.LocalAddr().(*net.UDPAddr).Port)
+		_ = pc.Close()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		t.Run(name, func(t *testing.T) { wantOTState(t, r, "unknown") })
+	}
+	for name, answer := range map[string][]byte{
+		"exception without its code": {0, 1, 0, 0, 0, 2, 1, 0xAB},
+		"function 43, other MEI":     {0, 1, 0, 0, 0, 9, 1, 0x2B, 0x0D, 1, 0, 0, 0, 0, 0},
+	} {
+		client, server := net.Pipe()
+		go func() {
+			_, _ = server.Read(make([]byte, 64))
+			_, _ = server.Write(answer)
+		}()
+		r, err := probeModbus(NewProber(2*time.Second), client, "", 502)
+		_ = client.Close()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		t.Run(name, func(t *testing.T) { wantOTState(t, r, "unknown") })
 	}
 }

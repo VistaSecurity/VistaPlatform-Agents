@@ -122,6 +122,24 @@ were seen, what the connection settled on is in `ssh_kex_algorithm`,
 that the server also offers), and `cipher_suite` holds the client-to-server
 cipher.
 
+Industrial protocols: `ot_security` says what the decoder established about the
+protection of the messages it read. It is evidence, not a verdict:
+
+| Key | Values |
+|---|---|
+| `schema` | `vista.ot-security-observation/v1` |
+| `ot_confidentiality_state` | `clear`: the protocol's own message was decoded in the clear. `unknown`: it was not, or the message does not settle it. |
+| `ot_confidentiality_evidence` | `clear_frame` with `clear`; `protected_capability` on a TLS record; otherwise absent. |
+| `ot_confidentiality_capability` | On a TLS record, what the selected suite can do: `non_null`, `none` or `unknown`. |
+| `ot_message_authentication_state` | `present` when DNP3 Secure Authentication was seen (evidence `dnp3_sa`), otherwise `unknown`. |
+| `observation_scope` | `frame`, `message_security_mode` (OPC UA) or `selected_suite_capability` (TLS). |
+| `parser_status`, `direction`, `observed_at` | How the parse ended, which way the message travelled, and when. |
+
+`clear` is reported for DNP3, Modbus, S7Comm, MMS, ICCP, EtherNet/IP and
+HART-IP messages. S7-Plus and OPC UA are always `unknown`. An endpoint may have
+two records: an `unknown` one from the start of a connection (for MMS, the
+transport connection before any message) and then a `clear` one.
+
 SMB: `smb_dialect`, `signing_enabled`, `signing_required`,
 `encryption_supported` and, for SMB 3.1.1, `encryption_ciphers`, all read from
 the server's negotiate response. Kerberos: `kerberos_message_type` and the
