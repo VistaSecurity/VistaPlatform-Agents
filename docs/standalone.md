@@ -1,5 +1,8 @@
 # Running the agents on their own
 
+This is the full reference. For a first try, follow
+[your first scan](getting-started.md).
+
 Both agents can run without a Vista Platform. You name what to look at, the
 agent collects, and it writes what it observed to a file. There is no
 registration, no account and no upload, and nothing is installed: you run the
@@ -44,10 +47,14 @@ design and the exact rules: [`design/standalone-mode.md`](design/standalone-mode
 3. Unpack it. You do not need to run the installer for standalone use.
 
 - The sensor is `crypto-sensor` (`crypto-sensor.exe` on Windows). It needs
-  libpcap on Linux and macOS, which the system usually has, and
-  [Npcap](https://npcap.com/#download) on Windows.
+  libpcap on Linux and macOS, which the system usually has. On Windows,
+  `capture` needs [Npcap](https://npcap.com/#download); `scan` does not.
 - The device agent is `device-agent` (`device-agent.exe`). It needs nothing
   else.
+
+The commands on this page leave out the path. In the unpacked directory, type
+`./crypto-sensor` or `./device-agent` (Windows: `.\crypto-sensor.exe`,
+`.\device-agent.exe`).
 
 The first release with standalone mode is
 [`v6.1.0`](https://github.com/VistaSecurity/VistaPlatform-Agents/releases/tag/v6.1.0),

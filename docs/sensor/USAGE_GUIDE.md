@@ -1,5 +1,10 @@
 # Running the Vista Platform sensor
 
+> **Just trying it out, without a Vista Platform?** This page is for sensors
+> that report to a platform. Start with
+> [your first scan](../getting-started.md) instead: about five minutes, no
+> account, nothing installed.
+
 ## First-time setup
 
 The supported way to set up a sensor is its installer, which installs it as a
