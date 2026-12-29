@@ -571,35 +571,39 @@ resolve_binary() {
 }
 
 # Run the actual binary: a library filename or installed package alone does not
-# prove that its architecture, SONAME and transitive dependencies are compatible.
-# --version exits before configuration, registration or packet capture.
+# prove that its architecture and libraries are compatible. --version exits
+# before configuration, registration or packet capture. The sensor opens libpcap
+# itself, under either of the names distributions give it, and starts without
+# it; --version then says that packet capture is unavailable, and why.
 check_sensor_dependencies() {
-    local binary loader_output
+    local binary output
     resolve_binary crypto-sensor vista-sensor Sensor || return 1
     binary=$BINARY
     if [[ ! -x "$binary" ]]; then
         print_error "Sensor binary is not executable. Run: chmod +x $binary"
         return 1
     fi
-    if loader_output=$(LC_ALL=C "$binary" --version 2>&1); then
-        print_status "Sensor runtime dependencies are available."
-        return 0
+    if ! output=$(LC_ALL=C "$binary" --version 2>&1); then
+        print_error "The sensor cannot start on this host. Installation stopped before creating users, writing configuration or registering with the control plane."
+        printf '%s\n' "$output"
+        print_error "Check that the binary matches this host's architecture ($(uname -m)) and that the host has glibc 2.34 or later (ldd --version): Debian 12, Ubuntu 22.04, RHEL / Rocky / Alma 9, a current Fedora, or SUSE / openSUSE Leap 15.6. Installing packages cannot fix an incompatible build."
+        echo "  Retry: bash install-sensor.sh --check-dependencies"
+        return 1
     fi
-
-    print_error "The sensor cannot load. Installation stopped before creating users, writing configuration or registering with the control plane."
-    print_error "The Linux sensor requires the libpcap runtime and a compatible system loader."
-    printf '%s\n' "$loader_output"
-    print_status "If libpcap is missing, install it using your distribution's package manager:"
-    echo "  Debian / Ubuntu:                    sudo apt-get update && sudo apt-get install libpcap0.8"
-    echo "                                      (apt installs libpcap0.8t64 on Ubuntu 24.04+ / Debian 13+)"
-    echo "  RHEL / Fedora / Rocky / Alma:       sudo dnf install libpcap"
-    echo "  Amazon Linux 2 / CentOS 7 (yum):    sudo yum install libpcap"
-    echo "  SUSE / openSUSE:                    sudo zypper install libpcap1"
-    echo "  Arch / Manjaro:                     sudo pacman -S libpcap"
-    echo "  For offline hosts, provide the distribution's libpcap package and its dependencies from an approved local repository."
-    print_error "If libpcap is installed, check that the binary matches this host's architecture and libc; installing libpcap alone cannot fix an incompatible build."
-    echo "  Retry: bash install-sensor.sh --check-dependencies"
-    return 1
+    if grep -q '^Packet capture: unavailable' <<<"$output"; then
+        print_error "The sensor cannot capture packets without libpcap. Installation stopped before creating users, writing configuration or registering with the control plane."
+        grep '^Packet capture: unavailable' <<<"$output"
+        print_status "Install libpcap using your distribution's package manager:"
+        echo "  Debian / Ubuntu:                    sudo apt-get update && sudo apt-get install libpcap0.8"
+        echo "                                      (apt installs libpcap0.8t64 on Ubuntu 24.04+ / Debian 13+)"
+        echo "  RHEL / Fedora / Rocky / Alma:       sudo dnf install libpcap"
+        echo "  SUSE / openSUSE:                    sudo zypper install libpcap1"
+        echo "  Arch / Manjaro:                     sudo pacman -S libpcap"
+        echo "  For offline hosts, provide the distribution's libpcap package and its dependencies from an approved local repository."
+        echo "  Retry: bash install-sensor.sh --check-dependencies"
+        return 1
+    fi
+    print_status "Sensor runtime dependencies are available."
 }
 
 # This installer installs a systemd service and uses Linux networking tools.

@@ -235,7 +235,8 @@ jobs:
           name: release-assets
           path: ${{ runner.temp }}/assets
       # The libpcap RUNTIME only, as a customer host has it; the sensor must
-      # load without the development package.
+      # load it without the development package. Other distributions' libpcap
+      # is the PR gate's sensor-distros job.
       # macOS carries libpcap itself; the sensor loads the system's.
       - name: Install the libpcap runtime
         if: matrix.os == 'linux'

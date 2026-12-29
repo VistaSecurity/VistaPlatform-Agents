@@ -3,7 +3,10 @@
 `install-sensor.sh` installs the Vista Platform sensor as a systemd service: it
 starts at boot, restarts when it stops, and registers itself with your Vista
 Platform on first start. It runs on x86-64 (`amd64`) and ARM64 (`arm64`) Linux
-hosts with systemd.
+hosts with systemd and glibc 2.34 or later: Debian 12, Ubuntu 22.04, RHEL, Rocky
+and Alma 9, SUSE and openSUSE Leap 15.6, or anything newer. `ldd --version`
+prints the version a host has. Older systems (RHEL 8, Debian 11, Amazon Linux 2,
+CentOS 7) cannot run it.
 
 ## What you need
 
@@ -25,8 +28,11 @@ hosts with systemd.
   |---|---|
   | Debian, Ubuntu | `sudo apt-get update && sudo apt-get install libpcap0.8` (apt installs `libpcap0.8t64` on Ubuntu 24.04+ and Debian 13+) |
   | RHEL, Fedora, Rocky, Alma | `sudo dnf install libpcap` |
-  | Amazon Linux 2, CentOS 7 | `sudo yum install libpcap` |
   | SUSE, openSUSE | `sudo zypper install libpcap1` |
+
+  Debian and Ubuntu name the library file `libpcap.so.0.8`, the others
+  `libpcap.so.1`; the sensor loads whichever is there. Sensors up to v7.3.2 load
+  only `libpcap.so.0.8` and do not start on RHEL, Fedora or SUSE.
 
   An offline host needs the distribution's libpcap package and its
   dependencies from an approved local repository. The installer never installs
@@ -65,8 +71,8 @@ printf '%s\n' "$KEY" | sudo bash install-sensor.sh \
 ```
 
 `--check-dependencies` runs the binary's `--version` to prove it loads on this
-host (libpcap present, right architecture and libc), then exits. If it fails it
-prints the libpcap package for your distribution.
+host (right architecture and libc) and finds libpcap, then exits. If libpcap is
+missing it prints the package for your distribution.
 
 The key is never printed. Pass it on standard input (`--key-stdin`) or in the
 `VISTA_REGISTRATION_KEY` environment variable; `--key KEY` works too but shows

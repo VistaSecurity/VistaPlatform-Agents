@@ -471,6 +471,12 @@ func main() {
 		fmt.Printf("Vista Platform Network Sensor v%s\n", Version)
 		fmt.Printf("Platform: %s/%s\n", runtime.GOOS, runtime.GOARCH)
 		fmt.Printf("Go version: %s\n", runtime.Version())
+		// install-sensor.sh --check-dependencies reads this line.
+		if library, err := capture.LibraryStatus(); err != nil {
+			fmt.Printf("Packet capture: unavailable: %v\n", err)
+		} else if library != "" {
+			fmt.Printf("Packet capture: %s\n", library)
+		}
 		os.Exit(0)
 	}
 

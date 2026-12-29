@@ -39,24 +39,38 @@ test('non-executable download gives chmod instructions', t => {
   assert.match(result.output, /chmod \+x/);
 });
 
-const missingPcap = '#!/bin/sh\necho "libpcap.so.0.8: cannot open shared object file" >&2\nexit 127\n';
+// What the sensor prints, with status 0, on a host without libpcap.
+const missingPcap = '#!/bin/sh\necho "Vista Platform Network Sensor v1"\necho "Packet capture: unavailable: cannot load the packet capture library (libpcap.so.1 or libpcap.so.0.8)"\n';
 for (const args of [['--check-dependencies'], ['--key', 'test-key', '--ip', '192.0.2.1'], ['--interactive']]) {
   test(`missing libpcap stops the real entrypoint: ${args[0]}`, t => {
     const result = run(t, missingPcap, args);
     assert.equal(result.status, 1);
-    assert.match(result.output, /libpcap.so.0.8: cannot open shared object file/);
+    assert.match(result.output, /unavailable: cannot load the packet capture library/);
     assert.match(result.output, /apt-get install libpcap0.8/);
     assert.match(result.output, /dnf install libpcap/);
+    assert.match(result.output, /zypper install libpcap1/);
+    assert.doesNotMatch(result.output, /runtime dependencies are available/);
     assert.doesNotMatch(result.output, /Enter registration key|Registration key is required|must be run as root|Creating service user|Registering sensor/);
   });
 }
 
-test('real missing-interpreter failure explains libpcap and loader compatibility', t => {
-  const result = run(t, '#!/nonexistent-vista-test-loader\n');
-  assert.equal(result.status, 1);
-  assert.match(result.output, /requires the libpcap runtime/);
-  assert.match(result.output, /architecture and libc/);
-  assert.doesNotMatch(result.output, /runtime dependencies are available/);
+test('a loaded libpcap passes, whichever name it has', t => {
+  for (const name of ['libpcap.so.1', 'libpcap.so.0.8']) {
+    const result = run(t, `#!/bin/sh\necho "Packet capture: libpcap version 1.10.4 (${name})"\n`);
+    assert.equal(result.status, 0, result.output);
+    assert.match(result.output, /runtime dependencies are available/);
+  }
+});
+
+test('a binary the loader refuses is not blamed on libpcap', t => {
+  const oldGlibc = "#!/bin/sh\necho \"./crypto-sensor: /lib64/libc.so.6: version \\`GLIBC_2.34' not found\" >&2\nexit 1\n";
+  for (const binary of [oldGlibc, '#!/nonexistent-vista-test-loader\n']) {
+    const result = run(t, binary);
+    assert.equal(result.status, 1);
+    assert.match(result.output, /cannot start on this host/);
+    assert.match(result.output, /glibc 2\.34 or later/);
+    assert.doesNotMatch(result.output, /runtime dependencies are available|install libpcap/);
+  }
 });
 
 test('help works without a sensor binary', t => {
