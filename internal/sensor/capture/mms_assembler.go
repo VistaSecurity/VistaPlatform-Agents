@@ -1,6 +1,7 @@
 package capture
 
 import (
+	"encoding/binary"
 	"encoding/hex"
 	"log"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"github.com/gopacket/gopacket/tcpassembly"
 	"github.com/vistasecurity/vistaplatform-agents/internal/sensor/cache"
 	"github.com/vistasecurity/vistaplatform-agents/internal/sensor/models"
+	"github.com/vistasecurity/vistaplatform-agents/shared/otsecurity"
 )
 
 // MMS / ICCP passive detector.
@@ -24,10 +26,11 @@ import (
 //
 // We emit `Protocol="MMS"` when we see a TPKT/COTP CR or DT PDU, then
 // re-emit as `Protocol="ICCP"` if the first DT payload contains the
-// TASE.2 application-context OID. Either way, security="none" because
-// these sessions are observed plaintext.
+// TASE.2 application-context OID. Neither proves the session is clear, so the
+// ot_security object on those records says unknown; the first MMS PDU decoded
+// after them re-emits the record with a clear-frame observation.
 //
-// Design note: we deliberately do not parse the full ACSE/ASN.1 layer —
+// Design note: we deliberately do not parse the ACSE association —
 // the OID byte-pattern search in cotp_tpkt.go's findTASE2OID is reliable
 // enough for differentiation and avoids dragging an ASN.1 dependency into
 // the standalone sensor binary.
@@ -39,6 +42,7 @@ type mmsSessionState struct {
 	serverIP   string
 	serverPort int
 	clientIP   string
+	direction  string
 	iface      string
 	buffer     []byte
 
@@ -46,7 +50,8 @@ type mmsSessionState struct {
 	dstTSAPHex string
 	cotpSeen   bool
 
-	emittedAs string // "" before emit; "MMS" or "ICCP" after
+	emittedAs string // "" before emit; "MMS", "ICCP" or "S7" after
+	final     bool   // no later message can improve on the record emitted
 	lastSeen  time.Time
 }
 
@@ -110,6 +115,7 @@ func (f *MMSStreamFactory) New(netFlow, transportFlow gopacket.Flow) tcpassembly
 			serverIP:   serverIP,
 			serverPort: serverPort,
 			clientIP:   clientIP,
+			direction:  otFlowDirection(srcPort, dstPort, 102),
 			iface:      iface,
 			lastSeen:   time.Now(),
 		}
@@ -164,11 +170,10 @@ func (s *MMSStream) ReassemblyComplete() {
 }
 
 // processBuffer walks complete TPKT PDUs out of the accumulated buffer.
-// Stops once we've emitted a terminal classification — ICCP (for MMS
-// sessions that turn out to be TASE.2) or S7/S7-Plus (Siemens), which
-// share port 102 with MMS but use a vendor-specific application layer.
+// Stops once an application message was decoded (MMS, ICCP or S7Comm), or the
+// flow turned out to be S7-Plus, which this parser does not decode.
 func (s *MMSStream) processBuffer() {
-	if isTerminalMMSClass(s.state.emittedAs) {
+	if s.state.final {
 		// Final classification reached; drain and stop reparsing.
 		s.state.buffer = nil
 		return
@@ -192,9 +197,7 @@ func (s *MMSStream) processBuffer() {
 		s.state.cotpSeen = true
 		s.handleTPKTFrame(view[:pduLen])
 		consumed += pduLen
-		// One-shot: stop walking once we've reached a terminal
-		// classification (ICCP / S7 / S7-Plus).
-		if isTerminalMMSClass(s.state.emittedAs) {
+		if s.state.final {
 			break
 		}
 	}
@@ -219,7 +222,7 @@ func (s *MMSStream) handleTPKTFrame(frame []byte) {
 		// Only emit the MMS finding once per session — the CC mirrors
 		// the CR's TSAPs, no need for a second discovery.
 		if s.state.emittedAs == "" {
-			s.emit("MMS", "")
+			s.emit("MMS", "", false) // a transport connection, no application message yet
 		}
 	case cotpPDUData:
 		// Inspect application-layer payload. Three vendor families share
@@ -229,30 +232,31 @@ func (s *MMSStream) handleTPKTFrame(frame []byte) {
 		//   - Siemens S7 — payload byte 0 = 0x32 (S7Comm) or 0x72 (S7-Plus)
 		// First-match wins; S7 / S7-Plus / ICCP all re-emit over the
 		// initial MMS finding because they're the more specific protocol.
-		if isTerminalMMSClass(s.state.emittedAs) {
-			return
-		}
 		payload := cotpPayload(frame)
 		if v := detectS7Variant(payload); v != "" {
-			s.emit("S7", v)
+			s.emit("S7", v, v == "S7Comm" && s7CommDecoded(payload))
+			// Newer Siemens firmware carries S7-Plus inside TLS on this port,
+			// and this parser does not decode the protocol. It is never proof
+			// of a clear session, so there is nothing to wait for.
+			s.state.final = s.state.final || v == "S7Plus"
 			return
 		}
-		if findTASE2OID(payload) {
-			s.emit("ICCP", "TASE.2")
+		if s.state.emittedAs != "ICCP" && findTASE2OID(payload) {
+			// The association names the application. IEC 62351-4 can still
+			// protect what follows it, so it is not proof either.
+			s.emit("ICCP", "TASE.2", false)
+			return
+		}
+		// MMS and ICCP exchange the same PDUs; the association seen earlier
+		// in the flow says which of the two this is.
+		if (s.state.emittedAs == "MMS" || s.state.emittedAs == "ICCP") && cotpDataComplete(frame) && mmsPDUDecoded(payload) {
+			version := ""
+			if s.state.emittedAs == "ICCP" {
+				version = "TASE.2"
+			}
+			s.emit(s.state.emittedAs, version, true)
 		}
 	}
-}
-
-// isTerminalMMSClass reports whether an `emittedAs` value represents a
-// final classification (no further reparsing will change it). The bare
-// "MMS" finding is intentionally non-terminal because S7 / S7-Plus /
-// ICCP detection from the first DT PDU can still upgrade it.
-func isTerminalMMSClass(s string) bool {
-	switch s {
-	case "ICCP", "S7":
-		return true
-	}
-	return false
 }
 
 // detectS7Variant inspects a COTP DT PDU's application payload for the
@@ -277,16 +281,112 @@ func detectS7Variant(payload []byte) string {
 	return ""
 }
 
+// s7CommDecoded reports whether a payload is one whole S7Comm PDU: protocol id
+// 0x32, a known message type, the reserved field zero, and parameter and data
+// lengths that account for every byte. S7Comm has no encryption.
+func s7CommDecoded(p []byte) bool {
+	if len(p) < 10 || p[0] != 0x32 || p[2] != 0 || p[3] != 0 {
+		return false
+	}
+	header := 10
+	switch p[1] {
+	case 1, 7: // job, user data
+	case 2, 3: // ack, ack-data: two more header bytes, error class and code
+		header = 12
+	default:
+		return false
+	}
+	return len(p) == header+int(binary.BigEndian.Uint16(p[6:8]))+int(binary.BigEndian.Uint16(p[8:10]))
+}
+
+// mmsPDUDecoded reports whether a COTP payload is session and presentation
+// user data (ISO 8327 give-tokens plus data-transfer, ISO 8823 fully-encoded
+// data) holding a readable MMS confirmed request, confirmed response or
+// unconfirmed PDU. It checks the nesting and the lengths and keeps no content.
+func mmsPDUDecoded(p []byte) bool {
+	if len(p) < 4 || p[0] != 0x01 || p[1] != 0 || p[2] != 0x01 || p[3] != 0 {
+		return false
+	}
+	tag, body, rest, ok := berElement(p[4:]) // presentation user data
+	if !ok || tag != 0x61 || len(rest) != 0 {
+		return false
+	}
+	tag, body, rest, ok = berElement(body) // PDV-list
+	if !ok || tag != 0x30 || len(rest) != 0 {
+		return false
+	}
+	tag, _, rest, ok = berElement(body) // presentation context id
+	if !ok || tag != 0x02 {
+		return false
+	}
+	tag, body, rest, ok = berElement(rest) // single-ASN1-type
+	if !ok || tag != 0xA0 || len(rest) != 0 {
+		return false
+	}
+	pdu, body, rest, ok := berElement(body)
+	if !ok || len(rest) != 0 {
+		return false
+	}
+	switch pdu {
+	case 0xA0, 0xA1: // confirmed request, confirmed response: invoke id, service
+		tag, id, rest, ok := berElement(body)
+		if !ok || tag != 0x02 || len(id) == 0 || len(id) > 5 {
+			return false
+		}
+		tag, _, _, ok = berElement(rest)
+		return ok && (tag == 0x30 || tag&0xC0 == 0x80)
+	case 0xA3: // unconfirmed: a context-tagged service
+		tag, _, rest, ok := berElement(body)
+		return ok && len(rest) == 0 && tag&0xC0 == 0x80
+	}
+	return false
+}
+
+// berElement splits the first BER element off b: its first tag byte, contents
+// and what follows it. Definite lengths up to four bytes only; a high-tag-number
+// element's extra tag bytes are skipped.
+func berElement(b []byte) (tag byte, content, rest []byte, ok bool) {
+	if len(b) < 2 {
+		return 0, nil, nil, false
+	}
+	tag, i := b[0], 1
+	if tag&0x1F == 0x1F {
+		for i < len(b) && b[i]&0x80 != 0 {
+			i++
+		}
+		i++
+	}
+	if i >= len(b) {
+		return 0, nil, nil, false
+	}
+	n := int(b[i])
+	i++
+	if n&0x80 != 0 {
+		size := n & 0x7F
+		if size == 0 || size > 4 || len(b)-i < size {
+			return 0, nil, nil, false
+		}
+		n = 0
+		for _, c := range b[i : i+size] {
+			n = n<<8 | int(c)
+		}
+		i += size
+	}
+	if n < 0 || n > len(b)-i {
+		return 0, nil, nil, false
+	}
+	return tag, b[i : i+n], b[i+n:], true
+}
+
 // emit constructs and dispatches a CryptoDiscovery for the session.
 // `protocol` is "MMS" or "ICCP"; `version` is the optional version label
-// (empty for MMS, "TASE.2" for ICCP).
-func (s *MMSStream) emit(protocol, version string) {
-	if s.factory.cache != nil && s.state.serverIP != "" {
-		shouldReport, _ := s.factory.cache.ShouldReport(s.state.serverIP, s.state.serverPort, protocol)
-		if !shouldReport {
-			s.state.emittedAs = protocol
-			return
-		}
+// (empty for MMS, "TASE.2" for ICCP). decodedClear says whether the message
+// that led here was decoded in the clear; such a record is the flow's last.
+func (s *MMSStream) emit(protocol, version string, decodedClear bool) {
+	s.state.emittedAs = protocol
+	s.state.final = decodedClear
+	if !shouldReportOT(s.factory.cache, s.state.serverIP, s.state.serverPort, protocol, decodedClear) {
+		return
 	}
 
 	metadata := map[string]interface{}{
@@ -296,7 +396,8 @@ func (s *MMSStream) emit(protocol, version string) {
 		// plaintext when this assembler fires; the TLS-wrapped path goes
 		// through the standard TLS assembler instead and gets IEC 62351-3
 		// classification there.
-		"security": "none",
+		"security":     "none",
+		otsecurity.Key: otsecurity.FrameWithDirection(time.Now(), decodedClear, s.state.direction),
 	}
 	// IEC 61850 / 62351 framing applies to MMS + ICCP/TASE.2 only.
 	// S7 is a Siemens proprietary protocol with no IEC-spec lineage.
@@ -338,8 +439,6 @@ func (s *MMSStream) emit(protocol, version string) {
 		SessionID:       s.state.sessionID,
 		CreatedAt:       time.Now(),
 	}
-	s.state.emittedAs = protocol
-
 	select {
 	case s.factory.discoveries <- discovery:
 	default:

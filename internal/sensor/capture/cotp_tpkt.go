@@ -87,6 +87,12 @@ func cotpPayload(buf []byte) []byte {
 	return buf[cotpEnd:tpktEnd]
 }
 
+// cotpDataComplete reports whether a class 0 DT PDU carries its whole message:
+// the end-of-transmission bit is set, so no later PDU continues it.
+func cotpDataComplete(buf []byte) bool {
+	return len(buf) > tpktHeaderLen+2 && buf[tpktHeaderLen] == 2 && buf[tpktHeaderLen+2]&0x80 != 0
+}
+
 // extractTSAPs walks the variable-parameters section of a COTP CR (or
 // CC) PDU and returns the source and destination TSAP byte values when
 // present. The TSAP bytes are returned without interpretation — MMS uses

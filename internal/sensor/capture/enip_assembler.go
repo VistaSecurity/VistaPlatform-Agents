@@ -11,6 +11,7 @@ import (
 	"github.com/gopacket/gopacket/tcpassembly"
 	"github.com/vistasecurity/vistaplatform-agents/internal/sensor/cache"
 	"github.com/vistasecurity/vistaplatform-agents/internal/sensor/models"
+	"github.com/vistasecurity/vistaplatform-agents/shared/otsecurity"
 )
 
 // EtherNet/IP CIP passive detector for TCP port 44818.
@@ -52,6 +53,7 @@ const (
 	enipPort           = 44818
 	enipHeaderLen      = 24
 	enipMaxPayloadSize = 65511 // 65535 - header
+	enipMaxBufferLen   = 4096
 )
 
 // EtherNet/IP encapsulation commands we recognize. A valid initial frame
@@ -101,9 +103,10 @@ type enipSessionState struct {
 	serverIP   string
 	serverPort int
 	clientIP   string
+	direction  string
 	iface      string
 	buffer     []byte
-	emitted    bool
+	emitted    bool // the flow has its final record; nothing more to parse
 	lastSeen   time.Time
 }
 
@@ -164,6 +167,7 @@ func (f *ENIPStreamFactory) New(netFlow, transportFlow gopacket.Flow) tcpassembl
 			serverIP:   serverIP,
 			serverPort: serverPort,
 			clientIP:   clientIP,
+			direction:  otFlowDirection(srcPort, dstPort, enipPort),
 			iface:      iface,
 			lastSeen:   time.Now(),
 		}
@@ -203,8 +207,8 @@ func (s *ENIPStream) Reassembled(reassembly []tcpassembly.Reassembly) {
 	// Cap buffer growth — one encapsulation header + a small CIP payload
 	// is all we need to confirm and emit. Pathological streams can't
 	// burn unbounded memory.
-	if len(s.state.buffer) > 4096 {
-		s.state.buffer = s.state.buffer[:4096]
+	if len(s.state.buffer) > enipMaxBufferLen {
+		s.state.buffer = s.state.buffer[:enipMaxBufferLen]
 	}
 	s.processBuffer()
 }
@@ -216,34 +220,69 @@ func (s *ENIPStream) ReassemblyComplete() {
 	s.factory.mu.Unlock()
 }
 
-// processBuffer consumes complete encapsulation frames from the buffer.
-// Stops after the first valid frame triggers an emission; subsequent
-// frames in the same session refresh lastSeen but don't re-emit (dedup
-// is handled by the ConnectionCache).
+// processBuffer consumes complete encapsulation frames from the buffer. It
+// stops at the first session or CIP message it decodes. A discovery command
+// (ListIdentity and its siblings) is reported too, but parsing goes on past
+// it: a CIP Security device answers those in the clear as well.
 func (s *ENIPStream) processBuffer() {
-	if s.state.emitted {
-		s.state.buffer = nil
-		return
+	for !s.state.emitted {
+		buf := s.state.buffer
+		if len(buf) < enipHeaderLen {
+			return
+		}
+		cmd, payloadLen, sessionHandle, status, ok := parseENIPHeader(buf)
+		totalLen := enipHeaderLen + payloadLen
+		if !ok || totalLen > enipMaxBufferLen {
+			// Not an EtherNet/IP encapsulation header (non-EtherNet/IP traffic
+			// that landed on port 44818), or a frame the bounded buffer can
+			// never hold — drop the whole buffer.
+			break
+		}
+		if len(buf) < totalLen {
+			return // wait for more bytes
+		}
+		s.emitDiscovery(cmd, sessionHandle, status, enipMessageDecoded(cmd, buf[:totalLen]))
+		s.state.buffer = buf[totalLen:]
 	}
-	buf := s.state.buffer
-	if len(buf) < enipHeaderLen {
-		return
-	}
+	s.state.buffer = nil
+}
 
-	cmd, payloadLen, sessionHandle, status, ok := parseENIPHeader(buf)
-	if !ok {
-		// Not an EtherNet/IP encapsulation header — drop the whole buffer.
-		// Avoids burning CPU on non-EtherNet/IP traffic that happened to
-		// land on port 44818 (rare but possible with bad firewall rules).
-		s.state.buffer = nil
-		return
+// enipMessageDecoded reports whether a complete frame is a session or CIP
+// message whose body has the shape the encapsulation protocol gives it.
+func enipMessageDecoded(cmd uint16, frame []byte) bool {
+	// Options must be zero; a receiver discards the frame otherwise.
+	if binary.LittleEndian.Uint32(frame[20:24]) != 0 {
+		return false
 	}
-	totalLen := enipHeaderLen + payloadLen
-	if len(buf) < totalLen {
-		return // wait for more bytes
+	body := frame[enipHeaderLen:]
+	switch cmd {
+	case enipCmdRegisterSession: // protocol version 1, option flags 0
+		return len(body) == 4 && binary.LittleEndian.Uint16(body) == 1 && binary.LittleEndian.Uint16(body[2:]) == 0
+	case enipCmdUnRegisterSession:
+		return len(body) == 0
+	case enipCmdSendRRData, enipCmdSendUnitData:
+		// Interface handle 0 (CIP), timeout, then item count and items, each
+		// a type, a length and that many bytes, filling the body exactly.
+		if len(body) < 8 || binary.LittleEndian.Uint32(body) != 0 {
+			return false
+		}
+		items, rest := int(binary.LittleEndian.Uint16(body[6:])), body[8:]
+		if items < 2 {
+			return false
+		}
+		for ; items > 0; items-- {
+			if len(rest) < 4 {
+				return false
+			}
+			n := 4 + int(binary.LittleEndian.Uint16(rest[2:]))
+			if len(rest) < n {
+				return false
+			}
+			rest = rest[n:]
+		}
+		return len(rest) == 0
 	}
-	s.emitDiscovery(cmd, sessionHandle, status)
-	s.state.buffer = buf[totalLen:]
+	return false
 }
 
 // parseENIPHeader validates and parses the 24-byte EtherNet/IP
@@ -270,13 +309,10 @@ func parseENIPHeader(buf []byte) (cmd uint16, payloadLen int, sessionHandle, sta
 // emitDiscovery reports the EtherNet/IP session. Dedup via
 // ConnectionCache so repeated connections to the same server collapse
 // to one finding per TTL window.
-func (s *ENIPStream) emitDiscovery(cmd uint16, sessionHandle, status uint32) {
-	if s.factory.cache != nil && s.state.serverIP != "" {
-		shouldReport, _ := s.factory.cache.ShouldReport(s.state.serverIP, s.state.serverPort, "EtherNet_IP")
-		if !shouldReport {
-			s.state.emitted = true
-			return
-		}
+func (s *ENIPStream) emitDiscovery(cmd uint16, sessionHandle, status uint32, decodedClear bool) {
+	s.state.emitted = decodedClear
+	if !shouldReportOT(s.factory.cache, s.state.serverIP, s.state.serverPort, "EtherNet_IP", decodedClear) {
+		return
 	}
 
 	metadata := map[string]interface{}{
@@ -291,7 +327,8 @@ func (s *ENIPStream) emitDiscovery(cmd uint16, sessionHandle, status uint32) {
 		// finding for the OT lens / BP-011 evaluation. CIP Security
 		// (TLS/DTLS-wrapped EtherNet/IP, ODVA Volume 8) is handled
 		// separately by the TLS assembler.
-		"security": "none",
+		"security":     "none",
+		otsecurity.Key: otsecurity.FrameWithDirection(time.Now(), decodedClear, s.state.direction),
 	}
 	if s.state.iface != "" {
 		metadata["interface"] = s.state.iface
@@ -313,8 +350,6 @@ func (s *ENIPStream) emitDiscovery(cmd uint16, sessionHandle, status uint32) {
 		SessionID:       s.state.sessionID,
 		CreatedAt:       time.Now(),
 	}
-	s.state.emitted = true
-
 	select {
 	case s.factory.discoveries <- discovery:
 	default:

@@ -1,0 +1,39 @@
+{
+  "cipher_suite": "",
+  "confidence": 0.95,
+  "created_at": "2026-01-02T03:04:05Z",
+  "dest_ip": "192.0.2.20",
+  "discovery_method": "passive",
+  "id": "00000000-0000-4000-8000-000000000001",
+  "key_size": 0,
+  "port": 5094,
+  "protocol": "HART_IP",
+  "raw_metadata": {
+    "hartip_byte_count": 13,
+    "hartip_message_id": 0,
+    "hartip_message_type": 0,
+    "hartip_message_type_name": "Request",
+    "hartip_sequence_number": 1,
+    "interface": "eth0",
+    "ot_security": {
+      "direction": "client_to_server",
+      "observation_scope": "frame",
+      "observed_at": "2026-01-02T03:04:05Z",
+      "ot_confidentiality_capability": "unknown",
+      "ot_confidentiality_evidence": "clear_frame",
+      "ot_confidentiality_state": "clear",
+      "ot_message_authentication_state": "unknown",
+      "parser_status": "complete",
+      "schema": "vista.ot-security-observation/v1"
+    },
+    "reassembled": true,
+    "security": "none",
+    "session_id": "00000000-0000-4000-8000-000000000002",
+    "transport": "tcp"
+  },
+  "sensor_id": "3f2b8c1e-9a7d-4e65-b0c4-2d1e8f7a6b59",
+  "session_id": "00000000-0000-4000-8000-000000000002",
+  "source_ip": "192.0.2.10",
+  "timestamp": "2026-01-02T03:04:05Z",
+  "version": "HART-IP"
+}

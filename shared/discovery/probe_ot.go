@@ -31,6 +31,8 @@ import (
 	"net"
 	"strconv"
 	"time"
+
+	"github.com/vistasecurity/vistaplatform-agents/shared/otsecurity"
 )
 
 func init() {
@@ -118,6 +120,7 @@ func probeModbus(p *Prober, conn net.Conn, _ string, port int) (*ProbeResult, er
 	// erroring — operator still wants to know "Modbus speaks here".
 	if pdu[1] == modbusFnReadDeviceIDExc {
 		result.Metadata["function_43_supported"] = false
+		result.Metadata[otsecurity.Key] = otProbeObservation(len(pdu) == 3)
 		if len(pdu) >= 3 {
 			result.Metadata["modbus_exception_code"] = int(pdu[2])
 		}
@@ -127,6 +130,7 @@ func probeModbus(p *Prober, conn net.Conn, _ string, port int) (*ProbeResult, er
 		return nil, fmt.Errorf("modbus response unexpected function code 0x%02x", pdu[1])
 	}
 	result.Metadata["function_43_supported"] = true
+	result.Metadata[otsecurity.Key] = otProbeObservation(len(pdu) >= 8 && pdu[2] == modbusMEIType)
 
 	// Parse the device-ID objects.
 	// PDU layout after function code:
@@ -220,6 +224,8 @@ func probeOPCUA(p *Prober, conn net.Conn, hostname string, port int) (*ProbeResu
 			"probe":              "hello",
 			"opcua_message_type": msgType,
 			"discovery_method":   "active",
+			// The Hello exchange precedes any security negotiation.
+			otsecurity.Key: otsecurity.OPCUAWithDirection(time.Now(), otsecurity.DirectionServerToClient),
 		},
 	}
 
@@ -296,6 +302,9 @@ func probeEtherNetIP(p *Prober, _ string, ip string, port int) (*ProbeResult, er
 			"probe":            "list_identity",
 			"discovery_method": "active",
 			"security":         "none", // CIP without CIP Security is plaintext
+			// A CIP Security device answers List Identity in the clear too, so
+			// the answer does not say how its CIP messages travel.
+			otsecurity.Key: otProbeObservation(false),
 		},
 	}
 
@@ -366,6 +375,7 @@ const (
 	bacnetBVLCTypeBACnetIP  = 0x81
 	bacnetBVLCFnUnicastNPDU = 0x0A
 	bacnetReadBufferLen     = 4096
+	bacnetObjectTypeDevice  = 8
 )
 
 func probeBACnet(p *Prober, _ string, ip string, port int) (*ProbeResult, error) {
@@ -412,6 +422,8 @@ func probeBACnet(p *Prober, _ string, ip string, port int) (*ProbeResult, error)
 		},
 	}
 
+	clear := false // until an I-Am is decoded
+
 	// Look for I-Am inside the APDU. After the 4-byte BVLC header and a
 	// minimum 2-byte NPDU, scan for the I-Am marker bytes (PDU type 0x10,
 	// service choice 0x00). NPDU length is variable depending on routing
@@ -427,16 +439,27 @@ func probeBACnet(p *Prober, _ string, ip string, port int) (*ProbeResult, error)
 				objID := binary.BigEndian.Uint32(resp[i+3 : i+7])
 				result.Metadata["bacnet_device_instance"] = int(objID & 0x3FFFFF)
 				result.Metadata["bacnet_object_type"] = int((objID >> 22) & 0x3FF)
+				// An I-Am always names a device object.
+				clear = (objID>>22)&0x3FF == bacnetObjectTypeDevice &&
+					int(binary.BigEndian.Uint16(resp[2:4])) == len(resp)
 			}
 			break
 		}
 	}
+	result.Metadata[otsecurity.Key] = otProbeObservation(clear)
 	return result, nil
 }
 
 // =============================================================================
 // Helpers
 // =============================================================================
+
+// otProbeObservation is the ot_security object of a probe's answer.
+// decodedClear is true only when the answer was decoded as the protocol's own
+// message and that message shows how the endpoint exchanges data.
+func otProbeObservation(decodedClear bool) map[string]interface{} {
+	return otsecurity.FrameWithDirection(time.Now(), decodedClear, otsecurity.DirectionServerToClient)
+}
 
 // otWriteWithDeadline applies the per-probe timeout to a single conn.Write.
 // Splitting the deadline is not necessary for our short request payloads —

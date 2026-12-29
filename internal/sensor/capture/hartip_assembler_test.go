@@ -36,7 +36,8 @@ func TestHARTIPMessageTypeName(t *testing.T) {
 }
 
 // buildHARTIPMessage constructs a synthetic HART-IP message. payloadLen
-// is the number of payload bytes after the 8-byte header.
+// is the number of payload bytes after the 8-byte header; the byte count on
+// the wire covers both.
 func buildHARTIPMessage(msgType, msgID, status uint8, seqNum uint16, payloadLen int) []byte {
 	buf := make([]byte, hartIPHeaderLen+payloadLen)
 	buf[0] = hartIPVersion
@@ -44,7 +45,7 @@ func buildHARTIPMessage(msgType, msgID, status uint8, seqNum uint16, payloadLen 
 	buf[2] = msgID
 	buf[3] = status
 	binary.BigEndian.PutUint16(buf[4:6], seqNum)
-	binary.BigEndian.PutUint16(buf[6:8], uint16(payloadLen))
+	binary.BigEndian.PutUint16(buf[6:8], uint16(len(buf)))
 	return buf
 }
 
@@ -61,8 +62,8 @@ func TestParseHARTIPHeader_ValidRequest(t *testing.T) {
 	if hdr.sequenceNum != 42 {
 		t.Errorf("sequenceNum=%d, want 42", hdr.sequenceNum)
 	}
-	if hdr.byteCount != 16 {
-		t.Errorf("byteCount=%d, want 16", hdr.byteCount)
+	if hdr.byteCount != 24 {
+		t.Errorf("byteCount=%d, want 24", hdr.byteCount)
 	}
 }
 

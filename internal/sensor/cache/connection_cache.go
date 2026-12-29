@@ -93,6 +93,15 @@ func (cc *ConnectionCache) ShouldReport(destIP string, port int, protocol string
 	return false, false
 }
 
+// RecentlyReported says whether the connection was reported inside the TTL,
+// without counting as a sighting of it.
+func (cc *ConnectionCache) RecentlyReported(destIP string, port int, protocol string) bool {
+	cc.mu.RLock()
+	defer cc.mu.RUnlock()
+	cached, ok := cc.cache[fmt.Sprintf("%s:%d:%s", destIP, port, protocol)]
+	return ok && time.Since(cached.ReportedAt) < cc.ttl
+}
+
 // evictOldest removes the oldest 10% of entries to make room for new ones
 func (cc *ConnectionCache) evictOldest() {
 	// Don't call this with lock held - caller must have lock
